@@ -45,20 +45,24 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
   const gallery = useChatGallery(active?.id, jump);
 
   // #m-…: a link to one message (server/message-key.ts). Clicking a message puts its link in the
-  // address, so it can be bookmarked; opening such a link scrolls to that message.
+  // address, so it can be bookmarked, and clicking it again takes the link away. Opening such a
+  // link scrolls to that message.
   const { hash, search } = useLocation();
   const nav = useNavigate();
   const hashKey = keyFromHash(hash);
-  const ownHash = useRef<string | null>(null); // the link we wrote ourselves: already on screen
+  // The address we wrote ourselves by clicking: the chat is already showing that spot, so it is not reopened.
+  const own = useRef<string | null>(null);
   const lastActive = useRef(activeId);
   if (lastActive.current !== activeId) {
     lastActive.current = activeId;
-    ownHash.current = null;
+    own.current = null;
   }
+  const isOwn = search + hash === own.current;
+  const hashNow = useRef(hash);
+  hashNow.current = hash;
   const [linked, setLinked] = useState<{ thread: string; key: string; index: number | null } | null>(null);
-  const resolving = !!activeId && !!hashKey && hash !== ownHash.current && !(linked?.thread === activeId && linked.key === hashKey);
+  const resolving = !!activeId && !!hashKey && !isOwn && !(linked?.thread === activeId && linked.key === hashKey);
   useEffect(() => {
-    if (!hashKey) setLinked(null);
     if (!resolving || !activeId || !hashKey) return;
     let gone = false;
     get<{ index: number }>(`/api/threads/${activeId}/find?m=${hashKey}`).then(
@@ -69,15 +73,19 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
       gone = true;
     };
   }, [resolving, activeId, hashKey]);
+  /** Links the clicked message, or unlinks it when it is the one already linked. True when linked. */
   const pick = useCallback(
     (msg: Message) => {
       const h = `#m-${messageKey(msg.id)}`;
-      ownHash.current = h;
-      nav({ search, hash: h }, { replace: true });
+      const next = hashNow.current === h ? '' : h;
+      own.current = search + next;
+      nav({ search, hash: next }, { replace: true });
+      return next !== '';
     },
     [nav, search],
   );
-  const linkedIndex = hashKey && linked && linked.thread === activeId ? linked.index : null;
+  // Where the chat opened from a link. Kept while the address changes only by our own clicks.
+  const linkedIndex = linked && linked.thread === activeId && (isOwn || linked.key === hashKey) ? linked.index : null;
 
   const at = params.get('at');
   const startAt = linkedIndex ?? (at !== null ? Number(at) : undefined);

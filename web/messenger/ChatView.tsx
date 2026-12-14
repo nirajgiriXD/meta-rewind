@@ -32,8 +32,8 @@ interface Props {
   /** Where the back arrow goes. The arrow shows only on small screens. */
   backTo?: string;
   onToggleSearch: () => void;
-  /** Called when you click a message (to put a link to it in the address). */
-  onPick?: (msg: Message) => void;
+  /** Called when you click a message (to link it in the address). Returns false when that took the link away. */
+  onPick?: (msg: Message) => boolean;
   /** Opens the AI chat simulator for this chat. */
   onSimulate?: () => void;
   register: (h: ChatViewHandle) => void;
@@ -183,13 +183,13 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
     }
   }, [openAt]);
 
-  /** A click on a message: mark it, and hand it on. */
+  /** A click on a message: hand it on, and mark it while it is the linked one. */
   const select = useCallback(
     (msg: Message) => {
+      const linkedNow = onPick?.(msg) ?? false;
       const w = winRef.current;
       const i = w ? w.items.indexOf(msg) : -1;
-      if (w && i >= 0) setHighlight(w.first + i);
-      onPick?.(msg);
+      setHighlight(linkedNow && w && i >= 0 ? w.first + i : null);
     },
     [onPick],
   );
