@@ -7,3 +7,12 @@ node_modules/
 dist/
 *.log
 .DS_Store
+
+# Next.js
+.next/
+next-env.d.ts
+*.tsbuildinfo
+
+# Local settings (may hold your own paths or keys)
+.env*.local
+.env

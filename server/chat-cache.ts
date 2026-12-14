@@ -1,7 +1,6 @@
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { DATA_DIR, type Source } from './scan.ts';
 import type { RawThread } from './parse/messages.ts';
 
@@ -9,14 +8,15 @@ import type { RawThread } from './parse/messages.ts';
 // parsed result is saved in data/.cache and reused until its files change. The saved
 // results are tied to the parser's own source code, so changing the parser starts fresh.
 const FILE = path.join(DATA_DIR, '.cache', 'chats.json');
-const here = path.dirname(fileURLToPath(import.meta.url));
+// Read from the project folder: on the Next.js server this code runs from a build folder.
+const here = path.join(/* turbopackIgnore: true */ process.cwd(), 'server');
 const PARSER_FILES = ['parse/messages.ts', 'parse/dyi-html.ts', 'scan.ts', 'util/text.ts', 'util/time.ts'];
 
 interface Entry { sig: string; raw: RawThread | null }
 
 export class ChatCache {
   private version = createHash('sha1')
-    .update(PARSER_FILES.map((f) => fs.readFileSync(path.join(here, f), 'utf8')).join('\0'))
+    .update(PARSER_FILES.map((f) => fs.readFileSync(path.join(/* turbopackIgnore: true */ here, f), 'utf8')).join('\0'))
     .digest('hex');
   private old = new Map<string, Entry>();
   private next = new Map<string, Entry>();

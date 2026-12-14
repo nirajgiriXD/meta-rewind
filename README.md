@@ -49,22 +49,32 @@ npm run dev
 
 Open http://localhost:5173.
 
-To run the built version instead (a single server on one port):
+To run the faster, built version instead:
 
 ```bash
+npm run build
 npm start
 ```
 
-Then open http://localhost:5179.
+The app only listens on this computer (127.0.0.1), so other devices on your network cannot open it.
 
 If you add or replace folders in `data/`, restart the app.
 
 ## How it works
 
-- `server/` is a small Express server. On start it scans `data/`, reads every chat, and merges Facebook chats with the encrypted Messenger chats (matched by the people in them, then by name; duplicates are dropped). Other pages are read when you open them. Photos and videos are served straight from your export folders.
+- The app is built with [Next.js](https://nextjs.org). `app/` holds the routes: `app/api/` answers the web app's questions, `app/media/` and `app/thumb/` send photos and videos (and small previews of them) from your export folders.
+- `server/` does the work behind those routes. On first use it scans `data/`, reads every chat, and merges Facebook chats with the encrypted Messenger chats (matched by the people in them, then by name; duplicates are dropped). Other pages are read when you open them. Photos and videos are served straight from your export folders.
 - `server/parse/` holds the readers: one general reader for Meta's HTML pages, one for Meta's JSON files, and readers for HTML chats, JSON chats and encrypted chat exports.
 - Meta's HTML pages print times without a time zone. The app works out each export's zone from the page header, so messages from all three downloads line up in the right order.
-- `web/` is a React app (Vite). Long chats are loaded in pieces as you scroll, so even chats with tens of thousands of messages stay fast.
+- `web/` is the React app. Every page address opens it, and it picks the page itself. Long chats are loaded in pieces as you scroll, so even chats with tens of thousands of messages stay fast.
+
+## Tests
+
+```bash
+npm test
+```
+
+The tests use made-up sample exports in `tests/fixtures/`, never your own data.
 
 ## Notes
 
