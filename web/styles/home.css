@@ -3,7 +3,8 @@
 .home-hero h1 { font-size: 46px; line-height: 1.1; margin: 22px 0 10px; letter-spacing: -.02em; }
 .home-tagline { font-size: 20px; color: var(--text); margin: 0 0 30px; }
 .home-search { display: flex; align-items: center; gap: 10px; max-width: 600px; margin: 0 auto; background: var(--surface); border-radius: 28px; padding: 14px 20px; box-shadow: 0 6px 24px rgba(20,40,90,.1); color: var(--text-2); }
-.home-search input { flex: 1; border: 0; outline: 0; font-size: 16px; background: none; }
+.home-search input { flex: 1; border: 0; outline: 0; font-size: 16px; background: none; color: var(--text); }
+.home-search input::placeholder { color: var(--text-2); opacity: 1; }
 .home-empty { max-width: 560px; margin: 20px auto; text-align: center; background: var(--surface); border-radius: 16px; padding: 32px; color: var(--text); line-height: 1.6; }
 .home-apps { max-width: 1000px; margin: 8px auto 0; padding: 0 24px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 18px; }
 .app-card { position: relative; background: var(--surface); border-radius: 20px; padding: 26px; box-shadow: 0 2px 12px rgba(0,0,0,.06); transition: transform .15s, box-shadow .15s; overflow: hidden; }

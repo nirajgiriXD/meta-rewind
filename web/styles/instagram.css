@@ -73,7 +73,8 @@
 .ig-follow .ig-tabs button { border-top: 0; border-bottom: 1px solid transparent; }
 .ig-follow .ig-tabs button.on { border-bottom-color: #000; }
 .ig-search { display: flex; align-items: center; gap: 8px; background: var(--hover); border-radius: 8px; padding: 8px 12px; margin: 16px 0; color: var(--text-2); }
-.ig-search input { border: 0; outline: 0; background: none; flex: 1; }
+.ig-search input { border: 0; outline: 0; background: none; flex: 1; color: var(--text); }
+.ig-search input::placeholder { color: var(--text-2); opacity: 1; }
 .ig-people { list-style: none; padding: 0; margin: 0; }
 .ig-people li { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
 .ig-people span { display: flex; flex-direction: column; font-size: 14px; }

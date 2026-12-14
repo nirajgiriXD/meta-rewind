@@ -3,7 +3,8 @@
 .fb-top-left { display: flex; align-items: center; gap: 8px; }
 .fb-logo { display: flex; }
 .fb-search { display: flex; align-items: center; gap: 8px; background: var(--surface-2); border-radius: 20px; padding: 9px 12px; color: var(--text-2); width: 240px; }
-.fb-search input { border: 0; outline: 0; background: none; flex: 1; min-width: 0; font-size: 15px; }
+.fb-search input { border: 0; outline: 0; background: none; flex: 1; min-width: 0; font-size: 15px; color: var(--text); }
+.fb-search input::placeholder { color: var(--text-2); opacity: 1; }
 .fb-search.small { width: 200px; padding: 6px 10px; }
 .fb-top-mid { display: flex; gap: 8px; height: 100%; }
 .fb-top-mid a { width: 110px; display: flex; align-items: center; justify-content: center; color: var(--text-2); border-bottom: 3px solid transparent; margin-top: 3px; border-radius: 8px 8px 0 0; }

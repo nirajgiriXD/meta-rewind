@@ -16,7 +16,8 @@
 .page-head { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; }
 .page-head h1 { margin: 0; font-size: 26px; }
 .page-search { display: flex; align-items: center; gap: 6px; background: var(--surface-2); border-radius: 18px; padding: 7px 12px; color: var(--text-2); }
-.page-search input { border: 0; outline: 0; background: none; min-width: 0; flex: 1; font-size: 14px; }
+.page-search input { border: 0; outline: 0; background: none; min-width: 0; flex: 1; font-size: 14px; color: var(--text); }
+.page-search input::placeholder { color: var(--text-2); opacity: 1; }
 .browser-main .page-search { background: var(--surface); box-shadow: 0 0 0 1px #dadde1; }
 .entry { background: var(--surface); border-radius: 10px; box-shadow: 0 1px 2px rgba(0,0,0,.1); padding: 12px 16px; margin-bottom: 10px; font-size: 14px; }
 .entry header { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 4px; }

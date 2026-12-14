@@ -8,7 +8,8 @@
 .chat-list-head { padding: 14px 16px 8px; }
 .chat-list-head h1 { display: flex; align-items: center; gap: 10px; font-size: 24px; margin: 6px 0 14px; }
 .chat-search { display: flex; align-items: center; gap: 8px; background: var(--surface-2); border-radius: 20px; padding: 8px 12px; color: var(--text-2); margin-bottom: 10px; }
-.chat-search input { border: 0; outline: 0; background: none; flex: 1; font-size: 15px; }
+.chat-search input { border: 0; outline: 0; background: none; flex: 1; font-size: 15px; color: var(--text); }
+.chat-search input::placeholder { color: var(--text-2); opacity: 1; }
 .chat-list-items { flex: 1; min-height: 0; padding: 0 0 0 8px; }
 .chat-list-items .chat-item { margin-right: 8px; }
 .chat-list-more .spinner-wrap { padding: 12px; }
