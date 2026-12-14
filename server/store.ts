@@ -1,0 +1,563 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type {
+  Album, BrowseNode, ChatApp, Entry, FbFriends, FbProfile, Field, IgProfile, Memory, Message, Overview, PageData,
+  Person, Post, SearchHit, Story, ThreadSummary,
+} from './types.ts';
+import { mediaRef, scanSources, type Source } from './scan.ts';
+import { parsePage, type ParsedPage } from './parse/dyi-html.ts';
+import { parseJsonPage } from './parse/dyi-json.ts';
+import { parseE2eeThread, parseHtmlThread, parseJsonThread, type RawThread } from './parse/messages.ts';
+import { humanize, normName, shortId } from './util/text.ts';
+import { localDate, type Zone } from './util/time.ts';
+
+const THREAD_FOLDERS = new Set(['inbox', 'archived_threads', 'filtered_threads', 'message_requests', 'e2ee_cutover']);
+
+interface Thread {
+  summary: ThreadSummary;
+  messages: Message[];
+  lower: string[]; // lower-cased text per message, for search
+}
+
+function memo<T>(fn: () => T): () => T {
+  let done = false;
+  let value: T;
+  return () => {
+    if (!done) {
+      value = fn();
+      done = true;
+    }
+    return value;
+  };
+}
+
+export class Store {
+  sources: Source[] = [];
+  private files = new Map<string, string[]>();
+  private threads = new Map<string, Thread>();
+  private pageCache = new Map<string, ParsedPage>();
+  ownerNames = new Set<string>();
+  ownerDisplay = '';
+  ownerUsername?: string;
+
+  load() {
+    const t0 = Date.now();
+    this.sources = scanSources();
+    this.detectOwner();
+    this.loadThreads();
+    console.log(
+      `[meta-rewind] ${this.sources.length} export(s): ${this.sources.map((s) => `${s.platform} (${s.format})`).join(', ') || 'none'}; ` +
+        `${this.threads.size} chats loaded in ${Date.now() - t0} ms`,
+    );
+  }
+
+  // ------------------------------------------------------------ files
+
+  private allFiles(src: Source): string[] {
+    let list = this.files.get(src.id);
+    if (!list) {
+      list = [];
+      const walk = (dir: string, rel: string) => {
+        for (const d of fs.readdirSync(dir, { withFileTypes: true })) {
+          const r = rel ? `${rel}/${d.name}` : d.name;
+          if (d.isDirectory()) walk(path.join(dir, d.name), r);
+          else list!.push(r);
+        }
+      };
+      walk(src.root, '');
+      this.files.set(src.id, list);
+    }
+    return list;
+  }
+
+  private find(platform: Source['platform'], re: RegExp): { src: Source; rel: string }[] {
+    const out: { src: Source; rel: string }[] = [];
+    for (const src of this.sources.filter((s) => s.platform === platform)) {
+      for (const rel of this.allFiles(src)) if (re.test(rel)) out.push({ src, rel });
+    }
+    return out.sort((a, b) => a.rel.localeCompare(b.rel, undefined, { numeric: true }));
+  }
+
+  page(src: Source, rel: string): ParsedPage {
+    const key = `${src.id}/${rel}`;
+    let p = this.pageCache.get(key);
+    if (!p) {
+      p = rel.endsWith('.json') ? parseJsonPage(src, rel) : parsePage(src, rel);
+      this.pageCache.set(key, p);
+      if (this.pageCache.size > 40) this.pageCache.delete(this.pageCache.keys().next().value!);
+    }
+    return p;
+  }
+
+  private entriesOf(platform: Source['platform'], re: RegExp): Entry[] {
+    return this.find(platform, re).flatMap(({ src, rel }) => this.page(src, rel).entries);
+  }
+
+  // ------------------------------------------------------------ owner
+
+  private detectOwner() {
+    for (const s of this.sources) if (s.generatedFor) this.ownerNames.add(s.generatedFor);
+    const fbName = this.sources.find((s) => s.platform === 'facebook')?.generatedFor;
+    const ig = this.sources.find((s) => s.platform === 'instagram');
+    if (ig?.generatedFor) this.ownerUsername = ig.generatedFor;
+    // The encrypted Messenger export has no header. The owner is the one person in every chat.
+    const m = this.sources.find((s) => s.platform === 'messenger');
+    if (m) {
+      const counts = new Map<string, number>();
+      let n = 0;
+      for (const rel of this.allFiles(m).filter((f) => f.endsWith('.json') && !f.includes('/')).slice(0, 40)) {
+        try {
+          const j = JSON.parse(fs.readFileSync(path.join(m.root, rel), 'utf8'));
+          if (!Array.isArray(j.participants)) continue;
+          n++;
+          for (const p of j.participants as string[]) counts.set(p, (counts.get(p) ?? 0) + 1);
+        } catch { /* not a thread file */ }
+      }
+      for (const [name, c] of counts) if (c === n && n > 1) this.ownerNames.add(name);
+    }
+    this.ownerDisplay = fbName ?? [...this.ownerNames].find((n) => n !== this.ownerUsername) ?? this.ownerUsername ?? 'You';
+    // Instagram writes your own messages with your display name.
+    if (ig) {
+      try {
+        const name = this.igProfileFields().find((f) => f.label === 'Name')?.value;
+        if (name) this.ownerNames.add(name);
+      } catch { /* profile page missing */ }
+    }
+    this.ownerNames.add(this.ownerDisplay);
+  }
+
+  owner() {
+    return { names: [...this.ownerNames], displayName: this.ownerDisplay, username: this.ownerUsername };
+  }
+
+  // ------------------------------------------------------------ chats
+
+  private findThreadDirs(src: Source): { dir: string; files: string[]; json: boolean }[] {
+    const byDir = new Map<string, string[]>();
+    for (const rel of this.allFiles(src)) {
+      const m = rel.match(/^(.*\/([^/]+)\/[^/]+)\/(message_\d+\.(html|json))$/);
+      if (m && THREAD_FOLDERS.has(m[2])) {
+        const list = byDir.get(m[1]) ?? [];
+        list.push(m[3]);
+        byDir.set(m[1], list);
+      }
+    }
+    return [...byDir].map(([dir, files]) => {
+      const json = files.some((f) => f.endsWith('.json'));
+      const use = files.filter((f) => f.endsWith(json ? '.json' : '.html')).sort((a, b) => parseInt(a.slice(8)) - parseInt(b.slice(8)));
+      return { dir, files: use, json };
+    });
+  }
+
+  private loadThreads() {
+    const raws: { app: ChatApp; raw: RawThread }[] = [];
+    for (const src of this.sources) {
+      const app: ChatApp = src.platform === 'instagram' ? 'instagram' : 'messenger';
+      for (const t of this.findThreadDirs(src)) {
+        try {
+          raws.push({ app, raw: t.json ? parseJsonThread(src, t.dir, t.files) : parseHtmlThread(src, t.dir, t.files) });
+        } catch (e) {
+          console.warn(`[meta-rewind] could not read chat ${t.dir}:`, (e as Error).message);
+        }
+      }
+      if (src.platform === 'messenger') {
+        for (const rel of this.allFiles(src).filter((f) => f.endsWith('.json') && !f.includes('/'))) {
+          try {
+            const raw = parseE2eeThread(src, rel);
+            if (raw) raws.push({ app, raw });
+          } catch (e) {
+            console.warn(`[meta-rewind] could not read chat ${rel}:`, (e as Error).message);
+          }
+        }
+      }
+    }
+    // Older (Facebook) history first, so a merged chat keeps the Facebook chat's id.
+    raws.sort((a, b) => Number(a.raw.source === 'e2ee') - Number(b.raw.source === 'e2ee'));
+
+    const byPeople = new Map<string, Thread>();
+    const byTitle = new Map<string, Thread>();
+    for (const { app, raw } of raws) {
+      const others = raw.participants.filter((p) => !this.ownerNames.has(p));
+      const people = raw.participants.length ? raw.participants : [raw.title, this.ownerDisplay];
+      const isGroup = people.length > 2;
+      let title = raw.title;
+      // Unnamed encrypted group chats are called "AliceandBob": show "Alice, Bob" instead.
+      if (raw.source === 'e2ee' && others.length > 1 && isAutoGroupName(title, others)) title = others.join(', ');
+      if (!title) title = others.join(', ') || 'Unknown';
+      const peopleKey = `${app}|${people.map(normName).sort().join(',')}`;
+      const titleKey = `${app}|${isGroup}|${normName(title)}`;
+      const existing = byPeople.get(peopleKey) ?? byTitle.get(titleKey);
+      if (existing) {
+        this.mergeInto(existing, raw);
+        if (existing.summary.participants.length < people.length) existing.summary.participants = people;
+      } else {
+        const id = shortId(`${app}|${raw.source}|${raw.dirRel}`);
+        const thread: Thread = {
+          summary: {
+            id, app, title, participants: people, isGroup, folder: raw.folder, sources: [raw.source],
+            messageCount: 0, mediaCount: 0,
+          },
+          messages: raw.messages,
+          lower: [],
+        };
+        this.threads.set(id, thread);
+        byPeople.set(peopleKey, thread);
+        byTitle.set(titleKey, thread);
+      }
+      byTitle.set(titleKey, byPeople.get(peopleKey) ?? byTitle.get(titleKey)!);
+    }
+    for (const t of this.threads.values()) this.finish(t);
+  }
+
+  private mergeInto(t: Thread, raw: RawThread) {
+    if (!t.summary.sources.includes(raw.source)) t.summary.sources.push(raw.source);
+    if (t.summary.folder === 'e2ee' || (raw.folder === 'inbox' && t.summary.folder !== 'inbox')) t.summary.folder = raw.folder === 'e2ee' ? t.summary.folder : raw.folder;
+    const seen = new Set(t.messages.map(dedupeKey));
+    for (const m of raw.messages) if (!seen.has(dedupeKey(m))) t.messages.push(m);
+    t.messages.sort((a, b) => a.time - b.time);
+  }
+
+  private finish(t: Thread) {
+    const s = t.summary;
+    if (s.folder === 'e2ee') s.folder = 'inbox';
+    s.messageCount = t.messages.length;
+    s.mediaCount = t.messages.reduce((n, m) => n + m.media.length, 0);
+    s.firstTime = t.messages[0]?.time;
+    const last = [...t.messages].reverse().find((m) => m.kind !== 'system') ?? t.messages.at(-1);
+    s.lastTime = t.messages.at(-1)?.time;
+    if (last) {
+      s.lastSender = last.sender;
+      s.lastSnippet = snippet(last);
+    }
+    t.lower = t.messages.map((m) => `${m.text ?? ''} ${m.share?.title ?? ''} ${m.share?.text ?? ''} ${m.share?.url ?? ''}`.toLowerCase());
+  }
+
+  threadList(app: ChatApp): ThreadSummary[] {
+    return [...this.threads.values()]
+      .filter((t) => t.summary.app === app)
+      .map((t) => t.summary)
+      .sort((a, b) => (b.lastTime ?? 0) - (a.lastTime ?? 0));
+  }
+
+  thread(id: string) {
+    return this.threads.get(id);
+  }
+
+  threadMedia(id: string) {
+    const t = this.threads.get(id);
+    if (!t) return [];
+    const out: { index: number; time: number; sender: string; media: Message['media'][number] }[] = [];
+    t.messages.forEach((m, index) => m.media.forEach((media) => out.push({ index, time: m.time, sender: m.sender, media })));
+    return out.reverse();
+  }
+
+  /** Index of the first message at or after a given time. */
+  indexAt(id: string, time: number): number {
+    const msgs = this.threads.get(id)?.messages ?? [];
+    let lo = 0;
+    let hi = msgs.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (msgs[mid].time < time) lo = mid + 1;
+      else hi = mid;
+    }
+    return Math.min(lo, Math.max(0, msgs.length - 1));
+  }
+
+  search(q: string, opts: { threadId?: string; app?: ChatApp; limit?: number } = {}): { total: number; hits: SearchHit[] } {
+    const needle = q.toLowerCase().trim();
+    const hits: SearchHit[] = [];
+    let total = 0;
+    if (!needle) return { total, hits };
+    const limit = opts.limit ?? 200;
+    for (const t of this.threads.values()) {
+      if (opts.threadId && t.summary.id !== opts.threadId) continue;
+      if (opts.app && t.summary.app !== opts.app) continue;
+      for (let i = t.lower.length - 1; i >= 0; i--) {
+        if (t.lower[i].includes(needle)) {
+          total++;
+          if (hits.length < limit) hits.push({ threadId: t.summary.id, app: t.summary.app, threadTitle: t.summary.title, index: i, message: t.messages[i] });
+        }
+      }
+    }
+    hits.sort((a, b) => b.message.time - a.message.time);
+    return { total, hits };
+  }
+
+  // ------------------------------------------------------------ Facebook
+
+  fbProfileFields = memo((): Field[] => this.entriesOf('facebook', /profile_information\/profile_information\.(html|json)$/).flatMap((e) => e.fields));
+
+  fbProfile = memo((): FbProfile => {
+    const fields = this.fbProfileFields();
+    const get = (re: RegExp) => fields.find((f) => re.test(f.label))?.value;
+    const fb = this.sources.find((s) => s.platform === 'facebook');
+    const img = (re: RegExp) => {
+      const hit = this.find('facebook', re).find((x) => /\.(jpe?g|png|webp)$/i.test(x.rel));
+      return hit ? mediaRef(hit.src, hit.rel).url : undefined;
+    };
+    const intro: FbProfile['intro'] = [];
+    const work = get(/^work/i);
+    if (work) intro.push({ icon: 'work', text: `Works at ${work.split(' · ')[0]}` });
+    const edu = get(/^education/i);
+    if (edu) for (const e of edu.split(' · ').filter((x, i, a) => i === 0 || /university|college|school/i.test(x) && !a.slice(0, i).includes(x)).slice(0, 2)) intro.push({ icon: 'school', text: `Studied at ${e.replace(/\s*\(.*$/, '').split(/University\s*\d|High School/)[0].trim() || e}` });
+    const city = get(/^current city/i);
+    if (city) intro.push({ icon: 'home', text: `Lives in ${city}` });
+    const home = get(/^home ?town/i);
+    if (home) intro.push({ icon: 'place', text: `From ${home}` });
+    const rel = get(/^relationship/i);
+    if (rel) intro.push({ icon: 'heart', text: rel });
+    const joined = get(/^registration date/i);
+    if (joined) intro.push({ icon: 'clock', text: `Joined ${joined.replace(/^\w+day\s+/, '').replace(/^\d{1,2}\s+/, '').replace(/\s+at.*$/, '')}` });
+    return {
+      name: get(/^name$/i) ?? fb?.generatedFor ?? this.ownerDisplay,
+      avatar: img(/^files\/profile_pic\./) ?? img(/Profilepictures?_[^/]+\/[^/]+$/i) ?? img(/profile_pictures?\//i),
+      cover: img(/Coverphotos?_[^/]+\/[^/]+$/i) ?? img(/cover_photos?\//i),
+      fields,
+      intro,
+      friendCount: this.fbFriends().friends.length,
+    };
+  });
+
+  fbPosts = memo((): Post[] => {
+    const entries = this.entriesOf('facebook', /(^|\/)posts\/(your_posts[^/]*|your_posts__check_ins[^/]*|your_uncategorized_photos|your_videos)\.(html|json)$/);
+    return entries
+      .map((e, i): Post => {
+        const placeField = e.fields.find((f) => /^place|^location/i.test(f.label));
+        const placeLine = e.text.find((t) => /^Place:/.test(t));
+        // Photo posts repeat the album name under every photo ("Photos", "Mobile uploads").
+        const albumLabel = /^(Photos|Mobile uploads|Timeline photos|Profile pictures|Cover photos|Instagram Photos)$/i;
+        const text = e.text.filter((t) => !albumLabel.test(t) && !/^(Place|Address):/.test(t)).join('\n') || undefined;
+        return {
+          id: `fbp${i}`,
+          title: e.title,
+          text,
+          time: e.time,
+          media: e.media,
+          place: placeField?.value ?? placeLine?.replace(/^Place:\s*/, '').replace(/\s*\([-\d.,\s]+\)$/, ''),
+          fields: e.fields.filter((f) => f !== placeField),
+        };
+      })
+      .sort((a, b) => (b.time ?? 0) - (a.time ?? 0));
+  });
+
+  fbAlbums = memo((): Album[] =>
+    this.find('facebook', /posts\/album\/[^/]+\.(html|json)$/).map(({ src, rel }, i) => {
+      const p = this.page(src, rel);
+      const photos = p.entries
+        .filter((e) => e.media.length)
+        .map((e) => ({ media: e.media[0], time: e.time, description: e.text.join('\n') || undefined, fields: e.fields }));
+      return { id: String(i), name: p.title, cover: photos[0]?.media.url, count: photos.length, photos };
+    }),
+  );
+
+  private people(platform: Source['platform'], re: RegExp): Person[] {
+    return this.entriesOf(platform, re)
+      .map((e) => ({ name: e.title ?? e.links[0]?.text ?? e.text[0] ?? '', time: e.time, href: e.links[0]?.href }))
+      .filter((p) => p.name);
+  }
+
+  fbFriends = memo((): FbFriends => ({
+    friends: this.people('facebook', /friends\/your_friends\.(html|json)$/),
+    removed: this.people('facebook', /friends\/removed_friends\.(html|json)$/),
+    sentRequests: this.people('facebook', /friends\/sent_friend_requests\.(html|json)$/),
+    receivedRequests: this.people('facebook', /friends\/received_friend_requests\.(html|json)$/),
+    following: this.people('facebook', /who_you('|’)?ve_followed\.(html|json)$/),
+  }));
+
+  // ------------------------------------------------------------ Instagram
+
+  igProfileFields = memo((): Field[] => this.entriesOf('instagram', /personal_information\/personal_information\.(html|json)$/).flatMap((e) => e.fields));
+
+  igProfile = memo((): IgProfile => {
+    const fields = this.igProfileFields();
+    const get = (re: RegExp) => fields.find((f) => re.test(f.label))?.value;
+    const pageMedia = this.entriesOf('instagram', /personal_information\/personal_information\.(html|json)$/).flatMap((e) => e.media);
+    const photos = this.entriesOf('instagram', /media\/profile_photos\.(html|json)$/).flatMap((e) => e.media);
+    return {
+      username: get(/^username$/i) ?? this.ownerUsername ?? '',
+      name: get(/^name$/i) ?? this.ownerDisplay,
+      bio: get(/^bio/i),
+      website: get(/^website/i),
+      avatar: (pageMedia[0] ?? photos[0])?.url,
+      fields: fields.filter((f) => f.label !== 'Profile Photo'),
+      postCount: this.igPosts().length,
+      followerCount: this.igFollowers().length,
+      followingCount: this.igFollowing().length,
+    };
+  });
+
+  igPosts = memo((): Post[] =>
+    this.entriesOf('instagram', /(^|\/)(media|content)\/posts(_\d+)?\.(html|json)$/)
+      .filter((e) => e.media.length)
+      .map((e, i): Post => ({ id: `igp${i}`, text: e.title ?? (e.text.join('\n') || undefined), time: e.time, media: e.media, fields: e.fields }))
+      // posts.html and posts_1.html can list the same post (with different file names).
+      // Keep one per time stamp: the copy with the most photos, plus any caption.
+      .reduce<Post[]>((out, p) => {
+        const twin = p.time ? out.find((x) => x.time === p.time) : out.find((x) => x.media[0].url === p.media[0].url);
+        if (!twin) out.push(p);
+        else {
+          if (p.media.length > twin.media.length) twin.media = p.media;
+          twin.text ??= p.text;
+        }
+        return out;
+      }, [])
+      .sort((a, b) => (b.time ?? 0) - (a.time ?? 0)),
+  );
+
+  igStories = memo((): Story[] =>
+    this.entriesOf('instagram', /(^|\/)(media|content)\/stories\.(html|json)$/)
+      .flatMap((e) => e.media.map((m) => ({ media: m, time: e.time, caption: e.title })))
+      .sort((a, b) => (a.time ?? 0) - (b.time ?? 0))
+      .map((s, i) => ({ id: `igs${i}`, ...s })),
+  );
+
+  igFollowers = memo(() => this.people('instagram', /followers_and_following\/followers(_\d+)?\.(html|json)$/));
+  igFollowing = memo(() => this.people('instagram', /followers_and_following\/following\.(html|json)$/));
+
+  // ------------------------------------------------------------ browse every page
+
+  browseTree(platform: Source['platform']): BrowseNode[] {
+    const roots: BrowseNode[] = [];
+    for (const src of this.sources.filter((s) => s.platform === platform)) {
+      const top: BrowseNode = { name: humanize(src.id.split('-')[0]), children: [] };
+      for (const rel of this.allFiles(src)) {
+        if (!/\.(html|json)$/.test(rel)) continue;
+        const parts = rel.split('/');
+        if (parts.some((p) => THREAD_FOLDERS.has(p))) continue; // chats have their own screens
+        if (platform === 'messenger' && !rel.includes('/')) continue; // encrypted chats
+        let node = top;
+        for (const dir of parts.slice(0, -1)) {
+          let next = node.children!.find((c) => c.children && c.name === humanize(dir));
+          if (!next) node.children!.push((next = { name: humanize(dir), children: [] }));
+          node = next;
+        }
+        node.children!.push({ name: humanize(parts.at(-1)!), path: `${src.id}/${rel}` });
+      }
+      const sortTree = (n: BrowseNode) => {
+        n.children?.sort((a, b) => Number(!!a.path) - Number(!!b.path) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+        n.children?.forEach(sortTree);
+      };
+      sortTree(top);
+      roots.push(...top.children!);
+    }
+    return roots;
+  }
+
+  browsePage(fullPath: string, offset: number, limit: number, q?: string): PageData | null {
+    const src = this.sources.find((s) => fullPath.startsWith(`${s.id}/`));
+    if (!src) return null;
+    const rel = fullPath.slice(src.id.length + 1);
+    if (rel.includes('..') || !this.allFiles(src).includes(rel)) return null;
+    const p = this.page(src, rel);
+    let entries = p.entries;
+    if (q) {
+      const n = q.toLowerCase();
+      entries = entries.filter((e) => JSON.stringify([e.title, e.text, e.fields, e.links]).toLowerCase().includes(n));
+    }
+    return { title: p.title, subtitle: p.subtitle, total: entries.length, offset, entries: entries.slice(offset, offset + limit) };
+  }
+
+  // ------------------------------------------------------------ overview + memories
+
+  overview(): Overview {
+    const has = (p: Source['platform']) => this.sources.some((s) => s.platform === p);
+    const msgCount = (app: ChatApp, src?: Message['source']) =>
+      [...this.threads.values()].filter((t) => t.summary.app === app && (!src || t.summary.sources.includes(src))).reduce((n, t) => n + t.messages.length, 0);
+    const stats: Overview['stats'] = {};
+    if (has('facebook') || has('messenger')) {
+      const threads = this.threadList('messenger');
+      stats.messenger = { threads: threads.length, messages: msgCount('messenger') };
+    }
+    if (has('facebook')) {
+      stats.facebook = {
+        friends: this.fbFriends().friends.length,
+        posts: this.fbPosts().length,
+        photos: this.fbAlbums().reduce((n, a) => n + a.count, 0),
+        threads: stats.messenger?.threads ?? 0,
+        messages: stats.messenger?.messages ?? 0,
+      };
+    }
+    if (has('instagram')) {
+      const threads = this.threadList('instagram');
+      stats.instagram = {
+        posts: this.igPosts().length,
+        stories: this.igStories().length,
+        followers: this.igFollowers().length,
+        following: this.igFollowing().length,
+        threads: threads.length,
+        messages: msgCount('instagram'),
+      };
+    }
+    return { owner: this.owner(), sources: this.sources.map(({ id, platform, format, generatedFor }) => ({ id, platform, format, generatedFor })), stats };
+  }
+
+  /** Everything that happened on a given month/day, in any year. */
+  memories(month: number, day: number): Memory[] {
+    const fallback: Zone = { kind: 'fixed', offsetMin: 0 };
+    const zoneFor = (p: Source['platform']) => this.sources.find((s) => s.platform === p)?.zone ?? fallback;
+    const sameDay = (t: number | undefined, platform: Source['platform']) => {
+      if (!t) return false;
+      const d = localDate(t, zoneFor(platform));
+      return d.m === month && d.d === day;
+    };
+    const out: Memory[] = [];
+    const year = (t: number) => localDate(t, zoneFor('facebook')).y;
+    if (this.sources.some((s) => s.platform === 'facebook')) {
+      for (const p of this.fbPosts()) if (sameDay(p.time, 'facebook')) out.push({ year: year(p.time!), kind: 'post', title: p.title ?? 'Post', time: p.time!, media: p.media.slice(0, 4), text: p.text, link: '/facebook' });
+      for (const a of this.fbAlbums()) for (const ph of a.photos) if (sameDay(ph.time, 'facebook')) out.push({ year: year(ph.time!), kind: 'photo', title: `Photo in ${a.name}`, time: ph.time!, media: [ph.media], text: ph.description, link: `/facebook/photos/${a.id}` });
+      for (const f of this.fbFriends().friends) if (sameDay(f.time, 'facebook')) out.push({ year: year(f.time!), kind: 'friend', title: `You became friends with ${f.name}`, time: f.time!, media: [], link: '/facebook/friends' });
+    }
+    if (this.sources.some((s) => s.platform === 'instagram')) {
+      for (const p of this.igPosts()) if (sameDay(p.time, 'instagram')) out.push({ year: year(p.time!), kind: 'ig-post', title: 'Instagram post', time: p.time!, media: p.media.slice(0, 4), text: p.text, link: `/instagram/p/${p.id}` });
+      for (const s of this.igStories()) if (sameDay(s.time, 'instagram')) out.push({ year: year(s.time!), kind: 'story', title: 'Your story', time: s.time!, media: [s.media], text: s.caption, link: `/instagram/stories/${s.id}` });
+      for (const f of this.igFollowers()) if (sameDay(f.time, 'instagram')) out.push({ year: year(f.time!), kind: 'follower', title: `${f.name} started following you`, time: f.time!, media: [], link: '/instagram/followers' });
+    }
+    // Chats: one memory per chat per year, pointing at the first message of that day.
+    for (const t of this.threads.values()) {
+      const platform = t.summary.app === 'instagram' ? 'instagram' : 'facebook';
+      const seenYears = new Map<number, { index: number; count: number }>();
+      t.messages.forEach((m, index) => {
+        if (!sameDay(m.time, platform)) return;
+        const y = year(m.time);
+        const hit = seenYears.get(y);
+        if (hit) hit.count++;
+        else seenYears.set(y, { index, count: 1 });
+      });
+      for (const [y, { index, count }] of seenYears) {
+        const first = t.messages[index];
+        const base = t.summary.app === 'instagram' ? '/instagram/direct' : '/messenger';
+        out.push({
+          year: y, kind: 'chat', title: `${count} message${count > 1 ? 's' : ''} with ${t.summary.title}`, time: first.time,
+          media: t.messages.slice(index, index + count).flatMap((m) => m.media).filter((m) => m.kind === 'image').slice(0, 4),
+          text: t.messages.slice(index, index + count).find((m) => m.text && m.kind === 'text')?.text, link: `${base}/${t.summary.id}?at=${index}`,
+        });
+      }
+    }
+    return out.sort((a, b) => b.year - a.year || a.time - b.time);
+  }
+}
+
+/** Encrypted exports name unnamed groups by gluing member names: "AliceBobandCarol",
+ *  "AliceBobCarolandSix6others". True when the title is only member names. */
+function isAutoGroupName(title: string, members: string[]): boolean {
+  let rest = normName(title);
+  for (const m of [...members].sort((a, b) => b.length - a.length)) rest = rest.replace(normName(m), '');
+  return rest.replace(/and|\d+others?/g, '') === '';
+}
+
+function dedupeKey(m: Message): string {
+  return `${normName(m.sender)}|${Math.floor(m.time / 1000)}|${(m.text ?? '').slice(0, 40)}|${m.media.length}`;
+}
+
+function snippet(m: Message): string {
+  if (m.kind === 'unsent') return 'Unsent a message';
+  if (m.kind === 'call') return m.text ?? 'Call';
+  if (m.text) return m.text.replace(/\s+/g, ' ').slice(0, 90);
+  if (m.media.length) {
+    const k = m.media[0].kind;
+    return k === 'image' ? `Sent ${m.media.length > 1 ? `${m.media.length} photos` : 'a photo'}` : k === 'video' ? 'Sent a video' : k === 'audio' ? 'Sent a voice message' : k === 'sticker' ? 'Sent a sticker' : k === 'gif' ? 'Sent a GIF' : 'Sent an attachment';
+  }
+  if (m.share) return m.share.url ? 'Shared a link' : 'Sent an attachment';
+  return '';
+}
