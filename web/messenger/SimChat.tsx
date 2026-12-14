@@ -30,7 +30,7 @@ function loadSaved(id: string): Saved | null {
 }
 
 /** Reads server-sent events from a fetch response. */
-async function* readEvents(res: Response): AsyncGenerator<SimEvent> {
+export async function* readEvents(res: Response): AsyncGenerator<SimEvent> {
   if (!res.ok || !res.body) throw new Error((await res.json().catch(() => null))?.error ?? `${res.status} ${res.statusText}`);
   const reader = res.body.getReader();
   const dec = new TextDecoder();
@@ -359,7 +359,7 @@ export function SimChat({ thread, variant, onExit }: { thread: ThreadSummary; va
   );
 }
 
-function AiLine({ status }: { status: SimStatus | null }) {
+export function AiLine({ status }: { status: SimStatus | null }) {
   if (!status) return <p className="sim-ai">Looking for a local AI…</p>;
   if (!status.ok)
     return (

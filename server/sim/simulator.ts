@@ -18,7 +18,7 @@ import { complete, isEcho, streamChat, type ChatTurn } from './llm.ts';
 import { exchangesOf, measure, similar, toTurns, typed, type Exchange, type Turn } from './persona.ts';
 import type { ChatProfile, PersonStyle, SimEvent, SimMessage } from './types.ts';
 
-interface Measured {
+export interface Measured {
   sig: string;
   profile: Omit<ChatProfile, 'notes' | 'notesFresh'>;
   turns: Turn[];
@@ -33,7 +33,7 @@ const measured = (g.__metaRewindSim ??= new Map());
 
 const sigOf = (s: ThreadSummary) => `${s.messageCount}:${s.lastTime ?? 0}`;
 
-function load(store: Store, id: string): Measured | null {
+export function load(store: Store, id: string): Measured | null {
   const t = store.thread(id);
   if (!t) return null;
   const sig = sigOf(t.summary);
@@ -78,7 +78,7 @@ interface SavedNotes {
 
 const notesFile = (id: string) => path.join(NOTES_DIR, `${id.replace(/[^\w-]/g, '_')}.json`);
 
-function readNotes(id: string): SavedNotes | null {
+export function readNotes(id: string): SavedNotes | null {
   try {
     return JSON.parse(fs.readFileSync(notesFile(id), 'utf8')) as SavedNotes;
   } catch {

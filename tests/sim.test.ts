@@ -11,6 +11,7 @@ const { Store } = await import('../server/store.ts');
 const { exchangesOf, measure, similar, toTurns } = await import('../server/sim/persona.ts');
 const { parseReply, profile, reply } = await import('../server/sim/simulator.ts');
 const { streamChat } = await import('../server/sim/llm.ts');
+const { ask, buildIndex, findExcerpts } = await import('../server/sim/ask.ts');
 
 const MIN = 60_000;
 let n = 0;
@@ -79,6 +80,25 @@ test('splits a reply into messages and works out who said what', () => {
   assert.deepEqual(group.map((m) => [m.sender, m.text]), [['Bo Lee', 'hi'], ['Ava Stone', 'hello'], ['Ava Stone', 'same person again']]);
 });
 
+test('finds the moments that answer a question, with the messages around them', () => {
+  const school = [
+    msg('Me', 'hi', 0),
+    msg('Bo', 'how was your day', 1),
+    msg('Me', 'which school did you go to again', 5000),
+    msg('Bo', 'st xavier, then the schools in town', 5001),
+    msg('Me', 'nice', 5002),
+    msg('Bo', 'lunch?', 90000),
+  ];
+  const idx = buildIndex(school);
+  const found = findExcerpts(idx, [{ word: 'school', weight: 1 }], 10_000);
+  assert.equal(found.length, 1);
+  // "school" also finds "schools"; the hit comes with the talk around it, not the next day's.
+  assert.ok(found[0].lines.some((l) => l.text.startsWith('st xavier')));
+  assert.ok(!found[0].lines.some((l) => l.text === 'lunch?'));
+  assert.deepEqual(findExcerpts(idx, [{ word: 'zzz', weight: 1 }], 10_000), []);
+  assert.deepEqual(findExcerpts(idx, [{ word: 'school', weight: 1 }], 10), [], 'nothing past the size limit');
+});
+
 // ---------------------------------------------------------------- with the sample exports
 
 let store: InstanceType<typeof Store>;
@@ -117,6 +137,18 @@ test('echo mode answers with a real reply, without any AI', async () => {
   assert.equal(done?.type, 'done');
   assert.ok(done?.type === 'done' && done.messages!.length >= 1);
   assert.ok(done?.type === 'done' && done.messages!.every((m) => m.sender !== 'Sam Owner'));
+  delete process.env.LLM_PROVIDER;
+});
+
+test('echo mode answers a question with the matching messages, without any AI', async () => {
+  process.env.LLM_PROVIDER = 'echo';
+  const t = someChat();
+  const word = store.thread(t.id)!.messages.map((m) => m.text ?? '').join(' ').match(/[a-z]{5,}/i)![0];
+  const events = await collect(ask(store, t.id, { question: `what about ${word}?`, history: [] }));
+  const sources = events.find((e) => e.type === 'sources');
+  assert.ok(sources?.type === 'sources' && sources.sources.length >= 1);
+  assert.ok(sources.sources.every((s, i) => s.n === i + 1 && s.index >= 0));
+  assert.equal(events.at(-1)?.type, 'done');
   delete process.env.LLM_PROVIDER;
 });
 
@@ -159,6 +191,23 @@ test('streams an answer from a local server and drops the thinking', async () =>
   // The prompt carries the person's measured style and real examples.
   assert.match(lastBody!.messages[0].content, /TEXTS \(measured from \d+ real messages\)/);
   assert.equal(lastBody!.messages.at(-1)?.content, 'coming?');
+  delete process.env.LLM_PROVIDER;
+  delete process.env.LLM_BASE_URL;
+});
+
+test('answers a question from excerpts of the chat, with a local server', async () => {
+  process.env.LLM_PROVIDER = 'local';
+  process.env.LLM_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  const t = someChat();
+  const events = await collect(ask(store, t.id, { question: 'who is more outgoing?', history: [{ question: 'hi?', answer: 'hello [1]' }] }));
+  const done = events.at(-1);
+  assert.ok(done?.type === 'done');
+  assert.equal(done.answer, 'ya ya\nhahaha');
+  // The answer prompt holds the people overview, the excerpts and the rules; old citations are dropped.
+  const system = lastBody!.messages[0].content;
+  assert.match(system, /PEOPLE \(numbers measured/);
+  assert.match(system, /EXCERPTS FOUND FOR THIS QUESTION/);
+  assert.deepEqual(lastBody!.messages.slice(1).map((m) => m.content), ['hi?', 'hello', 'who is more outgoing?']);
   delete process.env.LLM_PROVIDER;
   delete process.env.LLM_BASE_URL;
 });

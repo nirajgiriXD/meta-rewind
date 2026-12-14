@@ -49,10 +49,26 @@ export interface SimStatus {
   error?: string;
 }
 
-/** Events the reply and understand routes stream to the browser. */
+/** A real message an answer about the chat was based on: excerpt [n] points at it. */
+export interface AskSource {
+  n: number;
+  index: number; // where it is in the chat, to jump to it
+  sender: string;
+  time: number;
+  text: string;
+}
+
+/** A question asked earlier in the same panel, sent along so a follow-up makes sense. */
+export interface AskTurn {
+  question: string;
+  answer: string;
+}
+
+/** Events the reply, understand and ask routes stream to the browser. */
 export type SimEvent =
   | { type: 'status'; text: string }
   | { type: 'delta'; text: string }
   | { type: 'progress'; person: string; done: number; total: number }
-  | { type: 'done'; messages?: SimMessage[]; notes?: Record<string, string> }
+  | { type: 'sources'; sources: AskSource[] }
+  | { type: 'done'; messages?: SimMessage[]; notes?: Record<string, string>; answer?: string }
   | { type: 'error'; error: string };

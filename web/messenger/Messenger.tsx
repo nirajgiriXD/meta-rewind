@@ -8,6 +8,7 @@ import { MessengerMark } from '../components/Marks.tsx';
 import { ChatList } from './ChatList.tsx';
 import { ChatView, type ChatViewHandle } from './ChatView.tsx';
 import { ChatInfo, ChatSearch } from './ChatInfo.tsx';
+import { ChatAsk } from './ChatAsk.tsx';
 import { SimChat } from './SimChat.tsx';
 import { SimConfirm } from './SimConfirm.tsx';
 import { ChatGalleryContext, useChatGallery } from './ChatGallery.tsx';
@@ -34,7 +35,7 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
   const activeId = threadId ?? newest?.threads[0]?.id;
   const { data: active, error: activeError } = useApi<ThreadSummary>(activeId ? `/api/threads/${activeId}` : null);
   const error = newestError ?? activeError;
-  const [panel, setPanel] = useState<'info' | 'search' | null>(null);
+  const [panel, setPanel] = useState<'info' | 'search' | 'ask' | null>(null);
   const [askSim, setAskSim] = useState(false);
   const cancelSim = useCallback(() => setAskSim(false), []);
   const handle = useRef<ChatViewHandle | null>(null);
@@ -111,6 +112,7 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
           register={register}
           onToggleInfo={() => setPanel((p) => (p === 'info' ? null : 'info'))}
           onToggleSearch={() => setPanel((p) => (p === 'search' ? null : 'search'))}
+          onToggleAsk={() => setPanel((p) => (p === 'ask' ? null : 'ask'))}
           onSimulate={() => setAskSim(true)}
         />
       ) : (
@@ -121,6 +123,7 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
       )}
       {active && !simulate && panel === 'info' && <ChatInfo key={active.id} thread={active} onJump={jump} onClose={() => setPanel(null)} />}
       {active && !simulate && panel === 'search' && <ChatSearch key={active.id} thread={active} onJump={jump} onClose={() => setPanel(null)} />}
+      {active && !simulate && panel === 'ask' && <ChatAsk key={active.id} thread={active} onJump={jump} onClose={() => setPanel(null)} />}
       {active && askSim && !simulate && (
         <SimConfirm
           thread={active}

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowUp, CalendarSearch, Info, Search, Sparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, CalendarSearch, Info, MessageCircleQuestionMark, Search, Sparkles, X } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
 import { get } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
@@ -32,6 +32,8 @@ interface Props {
   /** Where the back arrow goes. The arrow shows only on small screens. */
   backTo?: string;
   onToggleSearch: () => void;
+  /** Opens the panel where you ask the AI about this chat. */
+  onToggleAsk?: () => void;
   /** Called when you click a message (to link it in the address). Returns false when that took the link away. */
   onPick?: (msg: Message) => boolean;
   /** Opens the AI chat simulator for this chat. */
@@ -79,7 +81,7 @@ async function fetchMessages(threadId: string, start: number, end: number): Prom
   return ((await r.json()) as MessagePage).messages;
 }
 
-export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, register, backTo, onSimulate, onPick }: Props) {
+export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, onToggleAsk, register, backTo, onSimulate, onPick }: Props) {
   const isMe = useIsMe();
   const total = thread.messageCount;
   const [win, setWin] = useState<Window | null>(null);
@@ -250,6 +252,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
             )}
           </span>
           {onSimulate && <button title="Chat with an AI copy of this chat" onClick={onSimulate}><Sparkles size={20} /></button>}
+          {onToggleAsk && <button title="Ask the AI about this chat" onClick={onToggleAsk}><MessageCircleQuestionMark size={20} /></button>}
           <button title="Search in conversation" onClick={onToggleSearch}><Search size={20} /></button>
           <button title="Chat info" onClick={onToggleInfo}><Info size={20} /></button>
         </div>

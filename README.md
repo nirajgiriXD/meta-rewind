@@ -86,6 +86,16 @@ To choose a server or model, copy `.env.example` to `.env.local` and change it, 
 
 The simulated messages are kept in your browser only. They are never added to your export.
 
+## Ask about a chat
+
+Open any chat and press the **?** button at the top. Ask anything: "Where did he go to school?", "What nickname did she call me?", "Who is more outgoing?".
+
+- The AI picks words to look for, in the languages and spellings the chat uses.
+- The app finds the best matching moments in the chat, and the AI answers from them, along with numbers about each person (who texts first, how fast they answer…) and the notes from **Read the chat**, if you ran it.
+- Each answer has small numbers like [1]. Click one to jump to that real message.
+
+It uses the same local AI as the AI copy. A local model can only read part of a long chat, so the answer can miss things; check the linked messages. `LLM_ASK_CHARS` in `.env.local` sets how much it reads.
+
 ## Tests
 
 ```bash

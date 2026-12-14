@@ -30,7 +30,7 @@ const LAUGH = /^(?:a?h+a+h+[ah]*|h+e+h+[eh]*|h+i+h+[ih]*|l+o+l+[ol]*|lmf?a+o+|ro
 const URL_ONLY = /^\s*https?:\/\/\S+\s*$/i;
 
 // Very common words that say nothing about a person's style.
-const STOP = new Set(
+export const STOP = new Set(
   'the a an and or but to of in on at for is are was were be been it its this that i you he she we they me my your our their him her them so do did does not no yes ok okay just with from as by if then than there here what when where who how why can will would should could have has had am im u ur'.split(' '),
 );
 
