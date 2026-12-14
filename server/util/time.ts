@@ -24,8 +24,74 @@ const MDY = new RegExp(String.raw`([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})` + 
 const DMY = new RegExp(String.raw`(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})` + TIME, 'i');
 const ISO = /(\d{4})-(\d{2})-(\d{2})(?:[T\s](\d{2}):(\d{2})(?::(\d{2}))?)?/;
 
+// Month names in other languages, for exports downloaded in another language. They come
+// from the runtime's own locale data (full and short names, and the "of December" forms
+// some languages use inside a date), so no list is typed in by hand.
+const LOCALES = [
+  'en', 'es', 'fr', 'de', 'it', 'pt', 'nl', 'sv', 'da', 'nb', 'fi', 'pl', 'cs', 'sk', 'ro', 'hu', 'tr',
+  'id', 'ms', 'vi', 'tl', 'ca', 'hr', 'sl', 'lt', 'lv', 'et', 'ru', 'uk', 'el', 'bg', 'sr',
+];
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/\./g, '').toLowerCase();
+const LOCAL_MONTHS = new Map<string, number>();
+for (const loc of LOCALES) {
+  for (const style of ['long', 'short'] as const) {
+    const alone = new Intl.DateTimeFormat(loc, { month: style, timeZone: 'UTC' });
+    const inDate = new Intl.DateTimeFormat(loc, { day: 'numeric', month: style, timeZone: 'UTC' });
+    for (let m = 0; m < 12; m++) {
+      const at = Date.UTC(2020, m, 15);
+      const names = [alone.format(at), inDate.formatToParts(at).find((p) => p.type === 'month')?.value ?? ''];
+      for (const n of names) {
+        const key = fold(n);
+        // The first language to claim a name keeps it, so English always wins.
+        if (key.length >= 3 && !/\d/.test(key) && !LOCAL_MONTHS.has(key)) LOCAL_MONTHS.set(key, m);
+      }
+    }
+  }
+}
+
 function month(name: string): number | undefined {
-  return MONTHS[name.slice(0, 4).toLowerCase()] ?? MONTHS[name.slice(0, 3).toLowerCase()];
+  return MONTHS[name.slice(0, 4).toLowerCase()] ?? MONTHS[name.slice(0, 3).toLowerCase()] ?? LOCAL_MONTHS.get(fold(name));
+}
+
+// Dates in other languages: "14 de diciembre de 2026 a las 9:13", "14. Dezember 2026 um 09:13",
+// "14.12.2026 09:13", "2026年12月14日 9:13".
+const CJK = /(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]\s*(\d{1,2})\s*[日일]?/;
+const DOTTED = /\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/;
+const ANY_TIME = /(?:^|\D)(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([ap])\.?\s?m\.?)?/i;
+
+// "PM" and "AM" written in Korean, Japanese and Chinese, which come before the time.
+const ASIAN_PM = /(오후|午後|下午)\s*$/;
+const ASIAN_AM = /(오전|午前|上午)\s*$/;
+
+/** The first clock time in `str`, with AM/PM in English or East Asian style. */
+function clock(str: string): { h?: string; mi?: string; s?: string; ap?: string } {
+  const t = str.match(ANY_TIME);
+  if (!t) return {};
+  const before = str.slice(0, (t.index ?? 0) + t[0].indexOf(t[1]));
+  const ap = t[4] ? `${t[4]}m` : ASIAN_PM.test(before) ? 'pm' : ASIAN_AM.test(before) ? 'am' : undefined;
+  return { h: t[1], mi: t[2], s: t[3], ap };
+}
+
+function parseAnyLanguage(str: string): Parts | null {
+  const c = clock(str);
+  const time = (p: Omit<Parts, 'h' | 'mi' | 's' | 'hasTime'>) => withTime(p, c.h, c.mi, c.s, c.ap);
+  let m = str.match(CJK);
+  if (m) return time({ y: +m[1], mo: +m[2] - 1, d: +m[3] });
+  m = str.match(DOTTED);
+  if (m && +m[2] >= 1 && +m[2] <= 12) return time({ y: +m[3], mo: +m[2] - 1, d: +m[1] });
+  // A month word anywhere, a four-digit year, and the day: the number next to the month.
+  const year = str.match(/\b(\d{4})\b/);
+  if (!year) return null;
+  for (const w of str.matchAll(/\p{L}{3,}\.?/gu)) {
+    const mo = month(w[0].replace(/\.$/, ''));
+    if (mo === undefined) continue;
+    const at = w.index ?? 0;
+    const before = str.slice(Math.max(0, at - 8), at).match(/(\d{1,2})\D{0,5}$/);
+    const after = str.slice(at + w[0].length, at + w[0].length + 6).match(/^\D{0,2}(\d{1,2})(?!\d|:)/);
+    const day = before?.[1] ?? after?.[1];
+    if (day && +day >= 1 && +day <= 31) return time({ y: +year[1], mo, d: +day });
+  }
+  return null;
 }
 
 function withTime(p: Omit<Parts, 'h' | 'mi' | 's' | 'hasTime'>, h?: string, mi?: string, s?: string, ap?: string): Parts {
@@ -40,17 +106,23 @@ function withTime(p: Omit<Parts, 'h' | 'mi' | 's' | 'hasTime'>, h?: string, mi?:
 
 export function parseParts(raw: string): Parts | null {
   const str = raw.replace(/[()]/g, ' ').replace(/\s+/g, ' ').trim();
+  // When the time is not right after the date ("14 grudnia 2026 o 09:13"), look further on.
+  const later = (m: RegExpMatchArray, p: Parts) => {
+    if (p.hasTime) return p;
+    const c = clock(str.slice((m.index ?? 0) + m[0].length));
+    return c.h ? withTime(p, c.h, c.mi, c.s, c.ap) : p;
+  };
   let m = str.match(MDY);
   if (m && month(m[1]) !== undefined) {
-    return withTime({ y: +m[3], mo: month(m[1])!, d: +m[2] }, m[4], m[5], m[6], m[7]);
+    return later(m, withTime({ y: +m[3], mo: month(m[1])!, d: +m[2] }, m[4], m[5], m[6], m[7]));
   }
   m = str.match(DMY);
   if (m && month(m[2]) !== undefined) {
-    return withTime({ y: +m[3], mo: month(m[2])!, d: +m[1] }, m[4], m[5], m[6], m[7]);
+    return later(m, withTime({ y: +m[3], mo: month(m[2])!, d: +m[1] }, m[4], m[5], m[6], m[7]));
   }
   m = str.match(ISO);
   if (m) return withTime({ y: +m[1], mo: +m[2] - 1, d: +m[3] }, m[4], m[5], m[6]);
-  return null;
+  return parseAnyLanguage(str);
 }
 
 const dtfCache = new Map<string, Intl.DateTimeFormat>();
