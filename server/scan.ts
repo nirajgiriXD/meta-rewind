@@ -69,7 +69,9 @@ function readHeaderZone(root: string): { zone: Zone; generatedFor?: string } {
       }
     }
   }
-  return { zone: { kind: 'fixed', offsetMin: 0 } };
+  // No header anywhere (JSON exports): the computer's own time zone is the best guess for
+  // which calendar day a message belongs to. The time stamps themselves are exact either way.
+  return { zone: { kind: 'iana', name: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } };
 }
 
 export function scanSources(): Source[] {

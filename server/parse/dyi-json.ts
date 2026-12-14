@@ -27,27 +27,42 @@ function largestArray(v: Json, depth = 0): Json[] | null {
 }
 
 const TITLE_KEYS = ['title', 'name', 'value', 'full_name', 'username'];
+// Keys that only say "the value of the thing above": { "current_city": { "name": "Pokhara" } }
+// or { "Username": { "value": "sam" } }. Their value keeps the label of the box they sit in.
+const PLAIN_KEYS = new Set(['name', 'value']);
+const WRAPPERS = new Set(['data', 'string_map_data', 'string_list_data']);
 
 export function jsonToEntry(src: Source, item: Json): Entry {
   const entry: Entry = { text: [], fields: [], media: [], links: [] };
   const media: MediaRef[] = entry.media;
-  const walk = (v: Json, label: string) => {
+  const walk = (v: Json, label: string, inherited = false) => {
     if (v === null || v === undefined || v === '') return;
-    if (Array.isArray(v)) return v.forEach((x) => walk(x, label));
+    if (Array.isArray(v)) return v.forEach((x) => walk(x, label, inherited));
     if (typeof v === 'object') {
-      for (const [k, x] of Object.entries(v)) walk(x, k === 'data' || k === 'string_map_data' || k === 'string_list_data' ? label : k);
+      for (const [k, x] of Object.entries(v)) {
+        if (WRAPPERS.has(k)) walk(x, label, inherited);
+        else if (PLAIN_KEYS.has(k) && label) walk(x, label, true);
+        else walk(x, k);
+      }
       return;
     }
     const key = label.toLowerCase();
-    if (typeof v === 'number' && /timestamp|_time$|^time$|^date/.test(key) && v > 1e8) {
-      const ms = v < 1e12 ? v * 1000 : v;
-      if (!entry.time || key === 'timestamp' || key === 'creation_timestamp') entry.time = ms;
-      return;
+    if (typeof v === 'number' && /timestamp|_time$|^time$|^date/.test(key)) {
+      if (v > 1e8) {
+        const ms = v < 1e12 ? v * 1000 : v;
+        if (!entry.time || key === 'timestamp' || key === 'creation_timestamp') entry.time = ms;
+      }
+      return; // a zero or tiny number here means "no date"
     }
     const s = typeof v === 'string' ? fixMojibake(v) : String(v);
     if (key === 'uri' && !/^https?:/.test(s)) return void media.push(mediaRef(src, s));
     if (key === 'href' || /^https?:\/\//.test(s)) return void entry.links.push({ text: s, href: s });
-    if (!entry.title && TITLE_KEYS.includes(key)) return void (entry.title = s);
+    if (!entry.title && TITLE_KEYS.includes(key)) {
+      entry.title = s;
+      // A labelled value ("Name": "Sam") is also kept as a field, so it can be looked up by label.
+      if (inherited) entry.fields.push({ label: humanize(label), value: s });
+      return;
+    }
     if (key === 'post' || key === 'content' || key === 'description' || key === 'text') return void entry.text.push(s);
     entry.fields.push({ label: humanize(label || 'value'), value: s } satisfies Field);
   };

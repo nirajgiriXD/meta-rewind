@@ -117,7 +117,17 @@ export class Store {
       }
       for (const [name, c] of counts) if (c === n && n > 1) this.ownerNames.add(name);
     }
-    this.ownerDisplay = fbName ?? [...this.ownerNames].find((n) => n !== this.ownerUsername) ?? this.ownerUsername ?? 'You';
+    // JSON exports have no header page: read the name and username from the profile files.
+    const fbJsonName = fbName ? undefined : this.entriesOf('facebook', /profile_information\/profile_information\.json$/)[0]?.title;
+    if (fbJsonName) this.ownerNames.add(fbJsonName);
+    if (ig && !this.ownerUsername) {
+      const username = this.igProfileFields().find((f) => /^username$/i.test(f.label))?.value;
+      if (username) {
+        this.ownerUsername = username;
+        this.ownerNames.add(username);
+      }
+    }
+    this.ownerDisplay = fbName ?? fbJsonName ?? [...this.ownerNames].find((n) => n !== this.ownerUsername) ?? this.ownerUsername ?? 'You';
     // Instagram writes your own messages with your display name.
     if (ig) {
       try {
@@ -343,7 +353,7 @@ export class Store {
     const joined = get(/^registration date/i);
     if (joined) intro.push({ icon: 'clock', text: `Joined ${joined.replace(/^\w+day\s+/, '').replace(/^\d{1,2}\s+/, '').replace(/\s+at.*$/, '')}` });
     return {
-      name: get(/^name$/i) ?? fb?.generatedFor ?? this.ownerDisplay,
+      name: get(/^(full )?name$/i) ?? fb?.generatedFor ?? this.ownerDisplay,
       avatar: img(/^files\/profile_pic\./) ?? img(/Profilepictures?_[^/]+\/[^/]+$/i) ?? img(/profile_pictures?\//i),
       cover: img(/Coverphotos?_[^/]+\/[^/]+$/i) ?? img(/cover_photos?\//i),
       fields,
