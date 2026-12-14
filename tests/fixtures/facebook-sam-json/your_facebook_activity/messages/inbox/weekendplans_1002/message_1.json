@@ -1,0 +1,28 @@
+{
+ "participants": [
+  {
+   "name": "Alice Example"
+  },
+  {
+   "name": "Bob Sample"
+  },
+  {
+   "name": "Sam Owner"
+  }
+ ],
+ "messages": [
+  {
+   "sender_name": "Bob Sample",
+   "timestamp_ms": 1765785600000,
+   "content": "Bob named the group Weekend Plans."
+  },
+  {
+   "sender_name": "Bob Sample",
+   "timestamp_ms": 1765782000000,
+   "content": "Who is driving?"
+  }
+ ],
+ "title": "Weekend Plans",
+ "is_still_participant": true,
+ "thread_path": "inbox/weekendplans_1002"
+}

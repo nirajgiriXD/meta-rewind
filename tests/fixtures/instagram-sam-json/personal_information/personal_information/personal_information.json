@@ -1,0 +1,24 @@
+{
+ "profile_user": [
+  {
+   "media_map_data": {
+    "Profile Photo": {
+     "uri": "media/profile/me.jpg",
+     "creation_timestamp": 1763024400
+    }
+   },
+   "string_map_data": {
+    "Name": {
+     "href": "",
+     "value": "Sam Owner",
+     "timestamp": 0
+    },
+    "Username": {
+     "href": "",
+     "value": "samowner",
+     "timestamp": 0
+    }
+   }
+  }
+ ]
+}

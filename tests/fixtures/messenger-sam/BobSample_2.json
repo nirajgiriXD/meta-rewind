@@ -1,0 +1,31 @@
+{
+ "participants": [
+  "Sam Owner",
+  "Bob Sample"
+ ],
+ "threadName": "Bob Sample_2",
+ "messages": [
+  {
+   "isUnsent": false,
+   "media": [
+    {
+     "uri": "./media/map.png"
+    }
+   ],
+   "reactions": [],
+   "senderName": "Bob Sample",
+   "text": "",
+   "timestamp": 1765893600000,
+   "type": "media"
+  },
+  {
+   "isUnsent": true,
+   "media": [],
+   "reactions": [],
+   "senderName": "Sam Owner",
+   "text": "",
+   "timestamp": 1765897200000,
+   "type": "text"
+  }
+ ]
+}

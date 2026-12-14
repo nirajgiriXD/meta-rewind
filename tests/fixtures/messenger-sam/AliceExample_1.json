@@ -1,0 +1,32 @@
+{
+ "participants": [
+  "Sam Owner",
+  "Alice Example"
+ ],
+ "threadName": "Alice Example_1",
+ "messages": [
+  {
+   "isUnsent": false,
+   "media": [],
+   "reactions": [],
+   "senderName": "Alice Example",
+   "text": "Caf\u00e9 tomorrow? \u2615",
+   "timestamp": 1765652400000,
+   "type": "text"
+  },
+  {
+   "isUnsent": false,
+   "media": [],
+   "reactions": [
+    {
+     "actor": "Sam Owner",
+     "reaction": "\ud83d\udc4d"
+    }
+   ],
+   "senderName": "Alice Example",
+   "text": "Moved to the new app",
+   "timestamp": 1765882800000,
+   "type": "text"
+  }
+ ]
+}

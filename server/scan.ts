@@ -3,7 +3,8 @@ import path from 'node:path';
 import type { MediaKind, MediaRef, Platform, SourceInfo } from './types.ts';
 import { detectZone, type Zone } from './util/time.ts';
 
-export const DATA_DIR = path.resolve(process.cwd(), 'data');
+// META_REWIND_DATA points the app at another folder (the tests use a temporary copy of tests/fixtures).
+export const DATA_DIR = path.resolve(process.env.META_REWIND_DATA ?? path.join(process.cwd(), 'data'));
 
 export interface Source extends SourceInfo {
   root: string; // absolute path of the export's top folder

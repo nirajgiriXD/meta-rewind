@@ -1,0 +1,48 @@
+{
+ "participants": [
+  {
+   "name": "Alice Example"
+  },
+  {
+   "name": "Sam Owner"
+  }
+ ],
+ "messages": [
+  {
+   "sender_name": "Alice Example",
+   "timestamp_ms": 1765706400000,
+   "content": "Alice reacted \u00e2\u009d\u00a4 to your message",
+   "is_geoblocked_for_viewer": false
+  },
+  {
+   "sender_name": "Sam Owner",
+   "timestamp_ms": 1765702800000,
+   "content": "See you at the lake",
+   "reactions": [
+    {
+     "reaction": "\u00e2\u009d\u00a4",
+     "actor": "Alice Example"
+    }
+   ]
+  },
+  {
+   "sender_name": "Alice Example",
+   "timestamp_ms": 1765656000000,
+   "photos": [
+    {
+     "uri": "your_facebook_activity/messages/inbox/aliceexample_1001/photos/lake.jpg",
+     "creation_timestamp": 1765656000
+    }
+   ]
+  },
+  {
+   "sender_name": "Alice Example",
+   "timestamp_ms": 1765652400000,
+   "content": "Caf\u00c3\u00a9 tomorrow? \u00e2\u0098\u0095"
+  }
+ ],
+ "title": "Alice Example",
+ "is_still_participant": true,
+ "thread_path": "inbox/aliceexample_1001",
+ "magic_words": []
+}

@@ -12,5 +12,5 @@
     "verbatimModuleSyntax": true,
     "types": ["node"]
   },
-  "include": ["server", "web", "vite.config.ts"]
+  "include": ["server", "web", "tests", "vite.config.ts"]
 }

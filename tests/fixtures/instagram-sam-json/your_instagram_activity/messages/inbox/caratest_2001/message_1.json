@@ -1,0 +1,30 @@
+{
+ "participants": [
+  {
+   "name": "Cara Test"
+  },
+  {
+   "name": "Sam Owner"
+  }
+ ],
+ "messages": [
+  {
+   "sender_name": "Cara Test",
+   "timestamp_ms": 1765753200000,
+   "content": "Reacted \u00f0\u009f\u0098\u0082 to your message"
+  },
+  {
+   "sender_name": "Sam Owner",
+   "timestamp_ms": 1765749600000,
+   "content": "Loved your photo",
+   "reactions": [
+    {
+     "reaction": "\u00f0\u009f\u0098\u0082",
+     "actor": "Cara Test"
+    }
+   ]
+  }
+ ],
+ "title": "Cara Test",
+ "thread_path": "inbox/caratest_2001"
+}
