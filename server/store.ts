@@ -221,6 +221,7 @@ export class Store {
   }
 
   private finish(t: Thread) {
+    t.messages = dropReactionNotes(t.messages);
     const s = t.summary;
     if (s.folder === 'e2ee') s.folder = 'inbox';
     s.messageCount = t.messages.length;
@@ -554,6 +555,27 @@ function isAutoGroupName(title: string, members: string[]): boolean {
   let rest = normName(title);
   for (const m of [...members].sort((a, b) => b.length - a.length)) rest = rest.replace(normName(m), '');
   return rest.replace(/and|\d+others?/g, '') === '';
+}
+
+const REACTION_NOTE = /^(?:(.+?) )?reacted (.+?) to your message\s*$/i;
+const plainEmoji = (e: string) => e.replace(/[\uFE0F\u200D]/g, '');
+
+/** Exports save each reaction twice: on the message itself, and as a separate
+ *  "Reacted 😂 to your message" line. The bubble already shows it, so the line is
+ *  dropped, but only when that reaction really is on one of the earlier messages. */
+function dropReactionNotes(messages: Message[]): Message[] {
+  const firstName = (n: string) => n.split(' ')[0];
+  return messages.filter((m, i) => {
+    const note = m.kind === 'system' && m.text ? REACTION_NOTE.exec(m.text.trim()) : null;
+    if (!note) return true;
+    const emoji = plainEmoji(note[2]);
+    for (let j = i - 1; j >= Math.max(0, i - 300); j--) {
+      for (const r of messages[j].reactions) {
+        if (plainEmoji(r.emoji) === emoji && (!r.actor || firstName(r.actor) === firstName(m.sender))) return false;
+      }
+    }
+    return true;
+  });
 }
 
 function dedupeKey(m: Message): string {
