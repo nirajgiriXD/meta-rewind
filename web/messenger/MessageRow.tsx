@@ -114,9 +114,9 @@ function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight }: Props) {
     <div className="row-wrap">
       {separator}
       {isGroup && !mine && first && <div className="row-sender">{msg.sender}</div>}
-      <div className={`row ${mine ? 'mine' : 'theirs'}${highlight ? ' hl' : ''}`} title={`${fullDateTime(msg.time)} · ${SOURCE_LABEL[msg.source]}`}>
+      <div className={`row ${mine ? 'mine' : 'theirs'}${highlight ? ' hl' : ''}`}>
         {!mine && <span className="row-avatar">{last && <Avatar name={msg.sender} size={28} />}</span>}
-        <div className={`stack ${msg.reactions.length ? 'has-reactions' : ''}`}>
+        <div className={`stack ${msg.reactions.length ? 'has-reactions' : ''}`} title={`${fullDateTime(msg.time)} · ${SOURCE_LABEL[msg.source]}`}>
           {msg.kind === 'unsent' && <div className={`bubble unsent ${shape}`}>{mine ? 'You unsent a message' : `${msg.sender.split(' ')[0]} unsent a message`}</div>}
 
           {!!images.length && (
