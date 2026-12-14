@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   Album, BrowseNode, ChatApp, Entry, FbFriends, FbProfile, Field, IgProfile, Memory, Message, Overview, PageData,
-  Person, Post, SearchHit, Story, ThreadSummary,
+  Person, Post, SearchHit, Story, ThreadMediaItem, ThreadSummary,
 } from './types.ts';
 import { mediaRef, scanSources, type Source } from './scan.ts';
 import { parsePage, type ParsedPage } from './parse/dyi-html.ts';
@@ -249,7 +249,7 @@ export class Store {
   threadMedia(id: string) {
     const t = this.threads.get(id);
     if (!t) return [];
-    const out: { index: number; time: number; sender: string; media: Message['media'][number] }[] = [];
+    const out: ThreadMediaItem[] = [];
     t.messages.forEach((m, index) => m.media.forEach((media) => out.push({ index, time: m.time, sender: m.sender, media })));
     return out.reverse();
   }

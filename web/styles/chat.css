@@ -79,6 +79,9 @@
 .big-emoji { font-size: 40px; line-height: 1.15; }
 .sticker { width: 120px; height: 120px; object-fit: contain; }
 .chat-video { max-width: 320px; max-height: 360px; border-radius: 18px; background: #000; }
+.chat-video-wrap { position: relative; display: inline-block; }
+.chat-video-open { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; display: flex; align-items: center; justify-content: center; opacity: 0; transition: opacity .12s; }
+.chat-video-wrap:hover .chat-video-open { opacity: 1; }
 .media-grid { display: grid; gap: 2px; border-radius: 18px; overflow: hidden; max-width: 340px; }
 .media-grid.n1 { grid-template-columns: 1fr; }
 .media-grid.n2 { grid-template-columns: 1fr 1fr; }

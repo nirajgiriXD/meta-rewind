@@ -44,18 +44,27 @@ code { background: rgba(0,0,0,.06); padding: 1px 6px; border-radius: 4px; font-s
 .link-btn:hover { text-decoration: underline; }
 
 /* Lightbox */
-.lightbox { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.92); display: flex; align-items: center; justify-content: center; }
+.lightbox { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.94); display: flex; align-items: center; justify-content: center; }
 .lightbox-top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; color: #fff; z-index: 2; }
 .lightbox-actions { display: flex; gap: 14px; align-items: center; }
-.lightbox-actions a, .lightbox-actions button { color: #fff; display: flex; }
+.lightbox-actions a, .lightbox-actions button { color: #fff; display: flex; align-items: center; gap: 6px; }
+.lightbox-chat { background: rgba(255,255,255,.14); padding: 6px 12px; border-radius: 16px; font-size: 14px; font-weight: 600; }
+.lightbox-chat:hover { background: rgba(255,255,255,.24); }
 .lightbox-stage { max-width: 92vw; max-height: 88vh; display: flex; flex-direction: column; align-items: center; gap: 10px; }
-.lightbox-stage img, .lightbox-stage video { max-width: 92vw; max-height: 80vh; object-fit: contain; border-radius: 4px; }
+.lightbox-stage img, .lightbox-stage video { max-width: 86vw; max-height: 80vh; object-fit: contain; border-radius: 4px; }
+.lightbox-stage.with-strip { margin-bottom: 84px; }
+.lightbox-stage.with-strip img, .lightbox-stage.with-strip video { max-height: calc(100vh - 210px); }
 .lightbox-caption { color: #e4e6eb; font-size: 14px; max-width: 720px; text-align: center; white-space: pre-wrap; }
-.lightbox-nav { position: absolute; top: 50%; transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; display: flex; align-items: center; justify-content: center; }
+.lightbox-nav { position: absolute; top: calc(50% - 42px); transform: translateY(-50%); width: 48px; height: 48px; border-radius: 50%; background: rgba(255,255,255,.14); color: #fff; display: flex; align-items: center; justify-content: center; z-index: 2; }
 .lightbox-nav:hover { background: rgba(255,255,255,.26); }
 .lightbox-nav.left { left: 20px; }
 .lightbox-nav.right { right: 20px; }
-.lightbox-jump { position: fixed; z-index: 1001; bottom: 24px; left: 50%; transform: translateX(-50%); background: #fff; color: #050505; padding: 8px 16px; border-radius: 18px; font-weight: 600; }
+.lightbox-strip { position: absolute; left: 0; right: 0; bottom: 0; height: 84px; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 10px 16px; background: rgba(0,0,0,.55); overflow-x: auto; scrollbar-width: none; }
+.lightbox-strip button { flex: none; width: 56px; height: 56px; border-radius: 6px; overflow: hidden; opacity: .5; outline: 2px solid transparent; outline-offset: 1px; transition: opacity .12s, transform .12s; background: #222; }
+.lightbox-strip button:hover { opacity: .85; }
+.lightbox-strip button.on { opacity: 1; outline-color: #fff; transform: scale(1.08); }
+.lightbox-strip img, .lightbox-strip video { width: 100%; height: 100%; object-fit: cover; }
+.lightbox-strip-more { flex: none; color: #b0b3b8; font-size: 12px; padding: 0 6px; }
 
 /* Floating app switcher */
 .dock { position: fixed; z-index: 900; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 2px; padding: 5px; border-radius: 24px; background: rgba(255,255,255,.88); backdrop-filter: blur(12px); box-shadow: 0 4px 18px rgba(0,0,0,.16); }

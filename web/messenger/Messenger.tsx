@@ -7,6 +7,7 @@ import { MessengerMark } from '../components/Marks.tsx';
 import { ChatList } from './ChatList.tsx';
 import { ChatView, type ChatViewHandle } from './ChatView.tsx';
 import { ChatInfo, ChatSearch } from './ChatInfo.tsx';
+import { ChatGalleryContext, useChatGallery } from './ChatGallery.tsx';
 import type { Variant } from './MessageRow.tsx';
 import '../styles/chat.css';
 
@@ -26,11 +27,13 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
     handle.current = h;
   }, []);
   const jump = useCallback((i: number) => handle.current?.jumpTo(i), []);
+  const gallery = useChatGallery(active?.id, jump);
 
   const at = params.get('at');
   const waiting = !error && (threadId ? !active : !newest || (!!activeId && !active));
 
   return (
+    <ChatGalleryContext.Provider value={gallery.open}>
     <div className={`chat-app chat-app-${variant}${panel ? ' with-panel' : ''}`}>
       <ChatList app={app} activeId={activeId} base={base} title={title} />
       {waiting ? (
@@ -53,7 +56,9 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
       )}
       {active && panel === 'info' && <ChatInfo key={active.id} thread={active} onJump={jump} onClose={() => setPanel(null)} />}
       {active && panel === 'search' && <ChatSearch key={active.id} thread={active} onJump={jump} onClose={() => setPanel(null)} />}
+      {gallery.element}
     </div>
+    </ChatGalleryContext.Provider>
   );
 }
 

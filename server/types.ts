@@ -74,6 +74,14 @@ export interface ThreadPage {
   threads: ThreadSummary[];
 }
 
+/** A photo, video or file in a chat, with the position of the message it came from. */
+export interface ThreadMediaItem {
+  index: number;
+  time: number;
+  sender: string;
+  media: MediaRef;
+}
+
 export interface MessagePage {
   start: number;
   total: number;

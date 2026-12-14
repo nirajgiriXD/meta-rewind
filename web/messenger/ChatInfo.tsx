@@ -1,19 +1,17 @@
-import { useEffect, useState } from 'react';
+import { useContext, useEffect, useState } from 'react';
 import { FileText, Lock, X } from 'lucide-react';
-import type { MediaRef, SearchHit, ThreadSummary } from '../../server/types.ts';
+import type { SearchHit, ThreadMediaItem, ThreadSummary } from '../../server/types.ts';
 import { get, useApi } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
 import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
-import { Lightbox } from '../components/Lightbox.tsx';
 import { fullDate, fullDateTime, plural, shortWhen } from '../util.ts';
-
-type MediaItem = { index: number; time: number; sender: string; media: MediaRef };
+import { ChatGalleryContext } from './ChatGallery.tsx';
 
 export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; onJump: (i: number) => void; onClose: () => void }) {
   const isMe = useIsMe();
-  const { data: media } = useApi<MediaItem[]>(`/api/threads/${thread.id}/media`);
+  const { data: media } = useApi<ThreadMediaItem[]>(`/api/threads/${thread.id}/media`);
   const [tab, setTab] = useState<'media' | 'files'>('media');
-  const [lightbox, setLightbox] = useState<number | null>(null);
+  const openGallery = useContext(ChatGalleryContext);
   const others = thread.participants.filter((p) => !isMe(p));
   const pics = (media ?? []).filter((m) => m.media.kind === 'image' || m.media.kind === 'video' || m.media.kind === 'gif');
   const files = (media ?? []).filter((m) => m.media.kind === 'file' || m.media.kind === 'audio');
@@ -48,7 +46,7 @@ export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; o
         {tab === 'media' ? (
           <div className="info-media">
             {pics.slice(0, 300).map((m, i) => (
-              <button key={m.media.url + i} onClick={() => setLightbox(i)} title={fullDateTime(m.time)}>
+              <button key={m.media.url + i} onClick={() => openGallery?.(m.media.url)} title={fullDateTime(m.time)}>
                 {m.media.kind === 'video' ? <video src={m.media.url} preload="metadata" muted /> : <img src={m.media.url} loading="lazy" alt="" />}
               </button>
             ))}
@@ -66,17 +64,6 @@ export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; o
           </ul>
         )}
       </div>
-      {lightbox !== null && (
-        <Lightbox
-          items={pics.map((m) => ({ media: m.media, caption: `${m.sender} · ${fullDateTime(m.time)}` }))}
-          index={lightbox}
-          onIndex={setLightbox}
-          onClose={() => setLightbox(null)}
-        />
-      )}
-      {lightbox !== null && pics[lightbox] && (
-        <button className="lightbox-jump" onClick={() => { onJump(pics[lightbox].index); setLightbox(null); }}>Show in chat</button>
-      )}
     </aside>
   );
 }

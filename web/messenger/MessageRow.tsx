@@ -1,5 +1,6 @@
-import { memo, useState } from 'react';
-import { FileText, Phone, PhoneMissed, Video } from 'lucide-react';
+import { memo, useContext, useState } from 'react';
+import { ChatGalleryContext } from './ChatGallery.tsx';
+import { FileText, Maximize2, Phone, PhoneMissed, Video } from 'lucide-react';
 import type { Message } from '../../server/types.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { Lightbox } from '../components/Lightbox.tsx';
@@ -62,6 +63,7 @@ const SOURCE_LABEL: Record<Message['source'], string> = {
 
 function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight }: Props) {
   const [lightbox, setLightbox] = useState<number | null>(null);
+  const openGallery = useContext(ChatGalleryContext);
   const showSeparator = !prev || msg.time - prev.time > SEPARATOR_GAP;
   const first = showSeparator || !sameRun(prev, msg);
   const last = !sameRun(msg, next) || (!!next && next.time - msg.time > SEPARATOR_GAP);
@@ -116,14 +118,19 @@ function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight }: Props) {
           {!!images.length && (
             <div className={`media-grid n${Math.min(images.length, 3)}`}>
               {images.map((m, i) => (
-                <button key={m.url} className="media-cell" onClick={() => setLightbox(i)}>
+                <button key={m.url} className="media-cell" onClick={() => (openGallery ? openGallery(m.url) : setLightbox(i))}>
                   <img src={m.url} loading="lazy" alt="" />
                 </button>
               ))}
             </div>
           )}
           {stickers.map((m) => <img key={m.url} className="sticker" src={m.url} loading="lazy" alt="Sticker" />)}
-          {videos.map((m) => <video key={m.url} className="chat-video" src={m.url} controls preload="metadata" />)}
+          {videos.map((m) => (
+            <span key={m.url} className="chat-video-wrap">
+              <video className="chat-video" src={m.url} controls preload="metadata" />
+              {openGallery && <button className="chat-video-open" onClick={() => openGallery(m.url)} title="Open in viewer"><Maximize2 size={14} /></button>}
+            </span>
+          ))}
           {audios.map((m) => (
             <div key={m.url} className={`bubble audio ${shape}`}>
               <audio src={m.url} controls preload="none" />
