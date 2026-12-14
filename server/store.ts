@@ -507,14 +507,20 @@ export class Store {
     const out: Memory[] = [];
     const year = (t: number) => localDate(t, zoneFor('facebook')).y;
     if (this.sources.some((s) => s.platform === 'facebook')) {
-      for (const p of this.fbPosts()) if (sameDay(p.time, 'facebook')) out.push({ year: year(p.time!), kind: 'post', title: p.title ?? 'Post', time: p.time!, media: p.media.slice(0, 4), text: p.text, link: '/facebook' });
-      for (const a of this.fbAlbums()) for (const ph of a.photos) if (sameDay(ph.time, 'facebook')) out.push({ year: year(ph.time!), kind: 'photo', title: `Photo in ${a.name}`, time: ph.time!, media: [ph.media], text: ph.description, link: `/facebook/photos/${a.id}` });
-      for (const f of this.fbFriends().friends) if (sameDay(f.time, 'facebook')) out.push({ year: year(f.time!), kind: 'friend', title: `You became friends with ${f.name}`, time: f.time!, media: [], link: '/facebook/friends' });
+      // A photo that is already inside one of the day's posts is shown with that post, not twice.
+      const inPosts = new Set<string>();
+      for (const p of this.fbPosts()) {
+        if (!sameDay(p.time, 'facebook')) continue;
+        for (const m of p.media) inPosts.add(m.url);
+        out.push({ year: year(p.time!), kind: 'post', title: p.title ?? 'Post', time: p.time!, media: p.media, text: p.text, link: '/facebook' });
+      }
+      for (const a of this.fbAlbums()) for (const ph of a.photos) if (sameDay(ph.time, 'facebook') && !inPosts.has(ph.media.url)) out.push({ year: year(ph.time!), kind: 'photo', title: a.name, time: ph.time!, media: [ph.media], text: ph.description, link: `/facebook/photos/${a.id}` });
+      for (const f of this.fbFriends().friends) if (sameDay(f.time, 'facebook')) out.push({ year: year(f.time!), kind: 'friend', title: `You became friends with ${f.name}`, time: f.time!, media: [], link: '/facebook/friends', who: f.name });
     }
     if (this.sources.some((s) => s.platform === 'instagram')) {
-      for (const p of this.igPosts()) if (sameDay(p.time, 'instagram')) out.push({ year: year(p.time!), kind: 'ig-post', title: 'Instagram post', time: p.time!, media: p.media.slice(0, 4), text: p.text, link: `/instagram/p/${p.id}` });
+      for (const p of this.igPosts()) if (sameDay(p.time, 'instagram')) out.push({ year: year(p.time!), kind: 'ig-post', title: 'Instagram post', time: p.time!, media: p.media, text: p.text, link: `/instagram/p/${p.id}` });
       for (const s of this.igStories()) if (sameDay(s.time, 'instagram')) out.push({ year: year(s.time!), kind: 'story', title: 'Your story', time: s.time!, media: [s.media], text: s.caption, link: `/instagram/stories/${s.id}` });
-      for (const f of this.igFollowers()) if (sameDay(f.time, 'instagram')) out.push({ year: year(f.time!), kind: 'follower', title: `${f.name} started following you`, time: f.time!, media: [], link: '/instagram/followers' });
+      for (const f of this.igFollowers()) if (sameDay(f.time, 'instagram')) out.push({ year: year(f.time!), kind: 'follower', title: `${f.name} started following you`, time: f.time!, media: [], link: '/instagram/followers', who: f.name });
     }
     // Chats: one memory per chat per year, pointing at the first message of that day.
     for (const t of this.threads.values()) {
@@ -534,6 +540,7 @@ export class Store {
           year: y, kind: 'chat', title: `${count} message${count > 1 ? 's' : ''} with ${t.summary.title}`, time: first.time,
           media: t.messages.slice(index, index + count).flatMap((m) => m.media).filter((m) => m.kind === 'image').slice(0, 4),
           text: t.messages.slice(index, index + count).find((m) => m.text && m.kind === 'text')?.text, link: `${base}/${t.summary.id}?at=${index}`,
+          who: t.summary.title, people: t.summary.participants, count, photo: t.summary.photo, app: t.summary.app,
         });
       }
     }

@@ -212,4 +212,13 @@ export interface Memory {
   media: MediaRef[];
   text?: string;
   link: string;
+  /** The person (friend, follower) or chat the memory is about. */
+  who?: string;
+  /** Chat members, for the chat's picture. */
+  people?: string[];
+  /** Messages sent that day, for chats. */
+  count?: number;
+  /** Chat picture, when the chat has one. */
+  photo?: string;
+  app?: ChatApp;
 }
