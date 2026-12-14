@@ -21,7 +21,6 @@ export default function Home() {
   return (
     <div className="home">
       <header className="home-hero">
-        <div className="home-badge">⏪ Meta Rewind</div>
         <h1>Welcome back, {o.owner.displayName.split(' ')[0]}.</h1>
         <p className="home-tagline">Revisit every connection, conversation, and memory.</p>
         <form

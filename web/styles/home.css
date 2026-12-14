@@ -1,6 +1,5 @@
 .home { min-height: 100%; background: radial-gradient(1200px 600px at 10% -10%, #dce8ff 0%, transparent 60%), radial-gradient(900px 500px at 100% 0%, #ffe1ef 0%, transparent 55%), var(--page); padding-bottom: 80px; }
 .home-hero { max-width: 880px; margin: 0 auto; padding: 72px 24px 32px; text-align: center; }
-.home-badge { display: inline-block; padding: 6px 14px; border-radius: 20px; background: var(--surface); box-shadow: 0 1px 6px rgba(0,0,0,.08); font-weight: 700; font-size: 14px; letter-spacing: .02em; }
 .home-hero h1 { font-size: 46px; line-height: 1.1; margin: 22px 0 10px; letter-spacing: -.02em; }
 .home-tagline { font-size: 20px; color: var(--text); margin: 0 0 30px; }
 .home-search { display: flex; align-items: center; gap: 10px; max-width: 600px; margin: 0 auto; background: var(--surface); border-radius: 28px; padding: 14px 20px; box-shadow: 0 6px 24px rgba(20,40,90,.1); color: var(--text-2); }
