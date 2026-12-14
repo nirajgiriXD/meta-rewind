@@ -18,6 +18,8 @@ interface Props {
   variant: Variant;
   /** Says where the message came from, in its hover text. Defaults to which export it is from. */
   origin?: string;
+  /** Called when the message itself is clicked (not a link, photo or button in it). */
+  onSelect?: (msg: Message) => void;
 }
 
 const GROUP_GAP = 5 * 60 * 1000;
@@ -73,7 +75,7 @@ const SOURCE_LABEL: Record<Message['source'], string> = {
   instagram: 'From the Instagram export',
 };
 
-function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight, origin }: Props) {
+function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight, origin, onSelect }: Props) {
   const [lightbox, setLightbox] = useState<number | null>(null);
   const openGallery = useContext(ChatGalleryContext);
   const showSeparator = !prev || msg.time - prev.time > SEPARATOR_GAP;
@@ -117,6 +119,13 @@ function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight, origin }: P
   const files = msg.media.filter((m) => m.kind === 'file');
   const bigEmoji = msg.text && !msg.media.length && !msg.share && isOnlyEmoji(msg.text);
   const shape = `${first ? 'first' : ''} ${last ? 'last' : ''}`;
+  const pick = onSelect
+    ? (e: React.MouseEvent) => {
+        if (e.target instanceof Element && e.target.closest('a, button, video, audio, input')) return;
+        if (window.getSelection()?.toString()) return; // selecting text, not clicking
+        onSelect(msg);
+      }
+    : undefined;
 
   return (
     <div className="row-wrap">
@@ -124,7 +133,7 @@ function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight, origin }: P
       {isGroup && !mine && first && <div className="row-sender">{msg.sender}</div>}
       <div className={`row ${mine ? 'mine' : 'theirs'}${highlight ? ' hl' : ''}`}>
         {!mine && <span className="row-avatar">{last && <Avatar name={msg.sender} size={28} />}</span>}
-        <div className={`stack ${msg.reactions.length ? 'has-reactions' : ''}`} title={`${fullDateTime(msg.time)} · ${origin ?? SOURCE_LABEL[msg.source]}`}>
+        <div className={`stack ${msg.reactions.length ? 'has-reactions' : ''}`} title={`${fullDateTime(msg.time)} · ${origin ?? SOURCE_LABEL[msg.source]}`} onClick={pick}>
           {msg.kind === 'unsent' && <div className={`bubble unsent ${shape}`}>{mine ? 'You unsent a message' : `${msg.sender.split(' ')[0]} unsent a message`}</div>}
 
           {!!images.length && (

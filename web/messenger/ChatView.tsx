@@ -32,6 +32,8 @@ interface Props {
   /** Where the back arrow goes. The arrow shows only on small screens. */
   backTo?: string;
   onToggleSearch: () => void;
+  /** Called when you click a message (to put a link to it in the address). */
+  onPick?: (msg: Message) => void;
   /** Opens the AI chat simulator for this chat. */
   onSimulate?: () => void;
   register: (h: ChatViewHandle) => void;
@@ -77,7 +79,7 @@ async function fetchMessages(threadId: string, start: number, end: number): Prom
   return ((await r.json()) as MessagePage).messages;
 }
 
-export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, register, backTo, onSimulate }: Props) {
+export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, register, backTo, onSimulate, onPick }: Props) {
   const isMe = useIsMe();
   const total = thread.messageCount;
   const [win, setWin] = useState<Window | null>(null);
@@ -181,6 +183,17 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
     }
   }, [openAt]);
 
+  /** A click on a message: mark it, and hand it on. */
+  const select = useCallback(
+    (msg: Message) => {
+      const w = winRef.current;
+      const i = w ? w.items.indexOf(msg) : -1;
+      if (w && i >= 0) setHighlight(w.first + i);
+      onPick?.(msg);
+    },
+    [onPick],
+  );
+
   useEffect(() => {
     register({ jumpTo });
   }, [register, jumpTo]);
@@ -279,6 +292,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
                   isGroup={thread.isGroup}
                   highlight={highlight === i - BASE}
                   variant={variant}
+                  onSelect={onPick && select}
                 />
               );
             }}

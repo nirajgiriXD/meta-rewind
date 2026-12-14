@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixMojibake, normName } from '../server/util/text.ts';
 import { linkify, splitCode } from '../web/util.ts';
+import { keyFromHash, messageKey } from '../server/message-key.ts';
 
 const garble = (s: string) => Buffer.from(s, 'utf8').toString('latin1');
 
@@ -42,4 +43,14 @@ test('splits out code blocks and inline code', () => {
   ]);
   assert.deepEqual(splitCode('run `npm test` now'), ['run ', { code: 'npm test', block: false }, ' now']);
   assert.deepEqual(splitCode('no ``` closing'), ['no ``` closing']);
+});
+
+test('names messages for links, and reads the name back from #m-…', () => {
+  const key = messageKey('e2ee:Sam Example_1.json:123');
+  assert.equal(key, messageKey('e2ee:Sam Example_1.json:123'));
+  assert.notEqual(key, messageKey('e2ee:Sam Example_1.json:124'));
+  assert.match(key, /^[0-9a-z]{1,12}$/);
+  assert.equal(keyFromHash(`#m-${key}`), key);
+  assert.equal(keyFromHash('#something-else'), null);
+  assert.equal(keyFromHash(''), null);
 });

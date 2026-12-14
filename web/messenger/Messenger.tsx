@@ -1,7 +1,8 @@
-import { useCallback, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
-import type { ChatApp, ThreadPage, ThreadSummary } from '../../server/types.ts';
-import { useApi } from '../api.ts';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import type { ChatApp, Message, ThreadPage, ThreadSummary } from '../../server/types.ts';
+import { keyFromHash, messageKey } from '../../server/message-key.ts';
+import { get, useApi } from '../api.ts';
 import { ErrorBox, Spinner } from '../components/Spinner.tsx';
 import { MessengerMark } from '../components/Marks.tsx';
 import { ChatList } from './ChatList.tsx';
@@ -43,8 +44,44 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
   const jump = useCallback((i: number) => handle.current?.jumpTo(i), []);
   const gallery = useChatGallery(active?.id, jump);
 
+  // #m-…: a link to one message (server/message-key.ts). Clicking a message puts its link in the
+  // address, so it can be bookmarked; opening such a link scrolls to that message.
+  const { hash, search } = useLocation();
+  const nav = useNavigate();
+  const hashKey = keyFromHash(hash);
+  const ownHash = useRef<string | null>(null); // the link we wrote ourselves: already on screen
+  const lastActive = useRef(activeId);
+  if (lastActive.current !== activeId) {
+    lastActive.current = activeId;
+    ownHash.current = null;
+  }
+  const [linked, setLinked] = useState<{ thread: string; key: string; index: number | null } | null>(null);
+  const resolving = !!activeId && !!hashKey && hash !== ownHash.current && !(linked?.thread === activeId && linked.key === hashKey);
+  useEffect(() => {
+    if (!hashKey) setLinked(null);
+    if (!resolving || !activeId || !hashKey) return;
+    let gone = false;
+    get<{ index: number }>(`/api/threads/${activeId}/find?m=${hashKey}`).then(
+      (r) => !gone && setLinked({ thread: activeId, key: hashKey, index: r.index }),
+      () => !gone && setLinked({ thread: activeId, key: hashKey, index: null }), // gone from the export: open as usual
+    );
+    return () => {
+      gone = true;
+    };
+  }, [resolving, activeId, hashKey]);
+  const pick = useCallback(
+    (msg: Message) => {
+      const h = `#m-${messageKey(msg.id)}`;
+      ownHash.current = h;
+      nav({ search, hash: h }, { replace: true });
+    },
+    [nav, search],
+  );
+  const linkedIndex = hashKey && linked && linked.thread === activeId ? linked.index : null;
+
   const at = params.get('at');
-  const waiting = !error && (threadId ? !active : !newest || (!!activeId && !active));
+  const startAt = linkedIndex ?? (at !== null ? Number(at) : undefined);
+  const waiting = !error && (resolving || (threadId ? !active : !newest || (!!activeId && !active)));
 
   return (
     <ChatGalleryContext.Provider value={gallery.open}>
@@ -57,11 +94,12 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
         <SimChat key={active.id} thread={active} variant={variant} onExit={() => setSimulate(false)} />
       ) : active ? (
         <ChatView
-          key={`${active.id}:${at ?? ''}`}
+          key={`${active.id}:${startAt ?? ''}`}
           thread={active}
           variant={variant}
           backTo={base}
-          initialIndex={at !== null ? Number(at) : undefined}
+          initialIndex={startAt}
+          onPick={pick}
           register={register}
           onToggleInfo={() => setPanel((p) => (p === 'info' ? null : 'info'))}
           onToggleSearch={() => setPanel((p) => (p === 'search' ? null : 'search'))}
