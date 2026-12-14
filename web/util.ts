@@ -63,14 +63,43 @@ export function yearsAgo(year: number): string {
 
 export const plural = (n: number, word: string) => `${n.toLocaleString()} ${word}${n === 1 ? '' : 's'}`;
 
-export function linkify(text: string): (string | { href: string })[] {
-  const out: (string | { href: string })[] = [];
-  const re = /https?:\/\/[^\s<]+[^\s<.,;:!?)\]'"]/g;
+// Web addresses written without http(s)://, like "example.com/page", are links only when they end
+// in a common domain ending. Endings that are also everyday words or file types (.in, .me, .so, .js)
+// are left out, so "thik xa.so" or "app.js" stay plain text.
+const DOMAIN_ENDS = 'com|net|org|io|dev|app|np|edu|gov|info|xyz|tech|site|online|store|blog|ly|gg|tv|uk|de|jp|ca|au|fr|nl|br|ru|cn';
+const URL_END = `[^\\s<.,;:!?)\\]'"]`;
+const LINK_RE = new RegExp(
+  `https?:\\/\\/[^\\s<]+${URL_END}` +
+    `|(?<![\\w@./:-])(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+(?:${DOMAIN_ENDS})(?::\\d{2,5})?(?:\\/(?:[^\\s<]*${URL_END})?)?(?![\\w@-]|\\.\\w)`,
+  'gi',
+);
+
+/** Splits text into plain text and links. A link keeps the text as written; its href gets https:// when missing. */
+export function linkify(text: string): (string | { href: string; text: string })[] {
+  const out: (string | { href: string; text: string })[] = [];
   let last = 0;
-  for (const m of text.matchAll(re)) {
+  for (const m of text.matchAll(LINK_RE)) {
     if (m.index! > last) out.push(text.slice(last, m.index));
-    out.push({ href: m[0] });
+    out.push({ href: /^https?:\/\//i.test(m[0]) ? m[0] : `https://${m[0]}`, text: m[0] });
     last = m.index! + m[0].length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+/** Splits a message into plain text and code, the way Messenger shows ```code blocks``` and `inline code`.
+ *  The line breaks right around a code block are dropped, because the block sits on its own lines anyway. */
+export function splitCode(text: string): (string | { code: string; block: boolean })[] {
+  const out: (string | { code: string; block: boolean })[] = [];
+  let last = 0;
+  for (const m of text.matchAll(/```[^\S\n]*\n?([\s\S]*?)\n?```|`([^`\n]+)`/g)) {
+    const block = m[1] !== undefined;
+    let before = text.slice(last, m.index);
+    if (block) before = before.replace(/\n$/, '');
+    if (before) out.push(before);
+    out.push({ code: block ? m[1] : m[2], block });
+    last = m.index! + m[0].length;
+    if (block && text[last] === '\n') last++;
   }
   if (last < text.length) out.push(text.slice(last));
   return out;

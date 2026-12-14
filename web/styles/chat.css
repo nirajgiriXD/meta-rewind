@@ -65,6 +65,10 @@
 .row.theirs .stack { align-items: flex-start; }
 .stack.has-reactions { margin-bottom: 14px; }
 
+.msg-code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .88em; background: rgba(0,0,0,.08); border-radius: 4px; padding: 1px 4px; }
+.row.mine .msg-code { background: rgba(255,255,255,.18); }
+.msg-code.block { display: block; margin: 4px 0; padding: 6px 8px; border-radius: 8px; white-space: pre-wrap; }
+:root[data-theme="dark"] .row.theirs .msg-code { background: rgba(255,255,255,.1); }
 .bubble { padding: 8px 12px; border-radius: 18px; font-size: 15px; line-height: 1.34; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bubble a { text-decoration: underline; }
 .row.theirs .bubble { background: var(--hover); color: var(--text); }

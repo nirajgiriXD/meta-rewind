@@ -24,7 +24,7 @@ export function PostCard({ post, name, avatar }: { post: Post; name: string; ava
       </header>
       {post.text && (
         <p className="fb-post-text">
-          {linkify(post.text).map((p, i) => (typeof p === 'string' ? p : <a key={i} href={p.href} target="_blank" rel="noreferrer">{p.href}</a>))}
+          {linkify(post.text).map((p, i) => (typeof p === 'string' ? p : <a key={i} href={p.href} target="_blank" rel="noreferrer">{p.text}</a>))}
         </p>
       )}
       {post.place && <p className="fb-post-place"><MapPin size={14} /> {post.place}</p>}

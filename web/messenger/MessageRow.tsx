@@ -4,7 +4,7 @@ import { FileText, Maximize2, Phone, PhoneMissed, Video } from 'lucide-react';
 import type { Message } from '../../server/types.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { Lightbox } from '../components/Lightbox.tsx';
-import { fullDateTime, isOnlyEmoji, linkify, separatorWhen, thumb } from '../util.ts';
+import { fullDateTime, isOnlyEmoji, linkify, separatorWhen, splitCode, thumb } from '../util.ts';
 
 export type Variant = 'messenger' | 'instagram';
 
@@ -30,8 +30,14 @@ function sameRun(a: Message | undefined, b: Message | undefined) {
 function Text({ text }: { text: string }) {
   return (
     <>
-      {linkify(text).map((part, i) =>
-        typeof part === 'string' ? <span key={i}>{part}</span> : <a key={i} href={part.href} target="_blank" rel="noreferrer">{part.href}</a>,
+      {splitCode(text).map((part, i) =>
+        typeof part !== 'string' ? (
+          <code key={i} className={part.block ? 'msg-code block' : 'msg-code'}>{part.code}</code>
+        ) : (
+          linkify(part).map((p, j) =>
+            typeof p === 'string' ? <span key={`${i}-${j}`}>{p}</span> : <a key={`${i}-${j}`} href={p.href} target="_blank" rel="noreferrer">{p.text}</a>,
+          )
+        ),
       )}
     </>
   );
