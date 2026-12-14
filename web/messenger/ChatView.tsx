@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, CalendarSearch, Info, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, CalendarSearch, Info, Search, X } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
 import { get } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
@@ -88,6 +88,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
     return () => clearTimeout(t);
   }, [notice]);
   const [atBottom, setAtBottom] = useState(true);
+  const [atTop, setAtTop] = useState(false);
   const virtuoso = useRef<VirtuosoHandle>(null);
   const winRef = useRef<Window | null>(null);
   winRef.current = win;
@@ -95,9 +96,9 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
 
   /** Start a fresh slice around one message (or at the newest message). */
   const openAt = useCallback(
-    async (index: number, align: 'center' | 'end') => {
-      const start = align === 'end' ? Math.max(0, total - PAGE) : Math.max(0, index - PAGE / 2);
-      const end = align === 'end' ? total : Math.min(total, index + PAGE / 2);
+    async (index: number, align: Window['open']['align']) => {
+      const start = align === 'end' ? Math.max(0, total - PAGE) : align === 'start' ? index : Math.max(0, index - PAGE / 2);
+      const end = align === 'end' ? total : Math.min(total, index + (align === 'start' ? PAGE : PAGE / 2));
       const items = await fetchMessages(thread.id, start, end);
       busy.current = { older: false, newer: false };
       setWin((w) => ({ first: start, items, epoch: (w?.epoch ?? 0) + 1, open: { index: Math.max(0, index - start), align } }));
@@ -167,6 +168,16 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
       openAt(total - 1, 'end');
     }
   }, [total, openAt]);
+
+  const scrollToFirst = useCallback(() => {
+    const w = winRef.current;
+    if (w && w.first === 0) {
+      const far = w.items.length > 120;
+      virtuoso.current?.scrollToIndex({ index: 0, align: 'start', behavior: far ? 'auto' : 'smooth' });
+    } else {
+      openAt(0, 'start');
+    }
+  }, [openAt]);
 
   useEffect(() => {
     register({ jumpTo });
@@ -251,6 +262,8 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
             endReached={loadNewer}
             atBottomThreshold={160}
             atBottomStateChange={setAtBottom}
+            atTopThreshold={160}
+            atTopStateChange={setAtTop}
             computeItemKey={(_, msg) => msg.id}
             itemContent={(i, msg) => {
               const rel = i - BASE - win.first;
@@ -268,10 +281,19 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
             }}
           />
         )}
-        {win && !!total && (!atBottom || win.first + win.items.length < total) && (
-          <button className="to-latest" onClick={scrollToLatest} title="Go to the latest message" aria-label="Go to the latest message">
-            <ArrowDown size={20} />
-          </button>
+        {win && !!total && (
+          <div className="chat-jumps">
+            {(!atTop || win.first > 0) && (
+              <button className="to-latest" onClick={scrollToFirst} title="Go to the first message" aria-label="Go to the first message">
+                <ArrowUp size={20} />
+              </button>
+            )}
+            {(!atBottom || win.first + win.items.length < total) && (
+              <button className="to-latest" onClick={scrollToLatest} title="Go to the latest message" aria-label="Go to the latest message">
+                <ArrowDown size={20} />
+              </button>
+            )}
+          </div>
         )}
       </div>
       <footer className="chat-compose">
