@@ -14,6 +14,7 @@ export interface RawThread {
   folder: ThreadFolder;
   source: Message['source'];
   dirRel: string;
+  photo?: MediaRef; // the chat's picture ("Group photo" in the export)
   messages: Message[]; // oldest first
 }
 
@@ -51,6 +52,7 @@ export function parseHtmlThread(src: Source, dirRel: string, files: string[]): R
   const folderName = dirRel.split('/').slice(-2, -1)[0] ?? 'inbox';
   let title = '';
   let participants: string[] = [];
+  let photo: MediaRef | undefined;
   const msgs: Message[] = [];
   // message_1 holds the newest messages, and each page lists newest first.
   for (const file of files) {
@@ -67,7 +69,18 @@ export function parseHtmlThread(src: Source, dirRel: string, files: string[]): R
         return;
       }
       const timeText = block.children('footer, ._a6-o').last().text().trim();
+      const time = parseTime(timeText, src.zone);
       const body = block.children('._a6-p').first();
+      // Blocks without a date are chat details at the top of the page, not messages:
+      // "Group photo" (the chat's picture), "Group invitation link: Off", and so on.
+      if (!time) {
+        if (/photo/i.test(h2) && !photo) {
+          const pics: MediaRef[] = [];
+          collectMedia($, body as Cheerio<AnyNode>, ctx, pics);
+          photo = pics.find((m) => m.kind === 'image');
+        }
+        return;
+      }
       const cells = body.children().first().children();
       const textEl = cells.eq(1);
       const unsent = /This message was unsent/i.test(textEl.text());
@@ -99,7 +112,7 @@ export function parseHtmlThread(src: Source, dirRel: string, files: string[]): R
       msgs.push({
         id: `${source}:${dirRel}:${file}:${i}`,
         sender: h2,
-        time: parseTime(timeText, src.zone) ?? 0,
+        time,
         text,
         media,
         reactions,
@@ -112,7 +125,7 @@ export function parseHtmlThread(src: Source, dirRel: string, files: string[]): R
   }
   msgs.reverse();
   msgs.sort((a, b) => a.time - b.time);
-  return { title, participants, folder: FOLDERS[folderName] ?? 'inbox', source, dirRel, messages: msgs };
+  return { title, participants, folder: FOLDERS[folderName] ?? 'inbox', source, dirRel, photo, messages: msgs };
 }
 
 // ---------------------------------------------------------------- DYI JSON threads
@@ -138,10 +151,12 @@ export function parseJsonThread(src: Source, dirRel: string, files: string[]): R
   const folderName = dirRel.split('/').slice(-2, -1)[0] ?? 'inbox';
   let title = '';
   let participants: string[] = [];
+  let photo: MediaRef | undefined;
   const msgs: Message[] = [];
   for (const file of files) {
     const j = JSON.parse(fs.readFileSync(path.join(src.root, dirRel, file), 'utf8'));
     title ||= fixMojibake(j.title ?? '');
+    if (!photo && j.image?.uri) photo = mediaRef(src, j.image.uri, 'image');
     if (!participants.length) participants = (j.participants ?? []).map((p: { name: string }) => fixMojibake(p.name));
     (j.messages as DyiJsonMsg[]).forEach((m, i) => {
       const media: MediaRef[] = [];
@@ -173,7 +188,7 @@ export function parseJsonThread(src: Source, dirRel: string, files: string[]): R
   }
   msgs.reverse();
   msgs.sort((a, b) => a.time - b.time);
-  return { title, participants, folder: FOLDERS[folderName] ?? 'inbox', source, dirRel, messages: msgs };
+  return { title, participants, folder: FOLDERS[folderName] ?? 'inbox', source, dirRel, photo, messages: msgs };
 }
 
 // ---------------------------------------------------------------- Messenger end-to-end encrypted export

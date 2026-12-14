@@ -123,7 +123,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
   return (
     <section className="chat">
       <header className="chat-head">
-        {thread.isGroup ? <GroupAvatar names={others} size={40} /> : <Avatar name={thread.title} size={40} />}
+        {thread.photo ? <Avatar name={thread.title} src={thread.photo} size={40} /> : thread.isGroup ? <GroupAvatar names={others} size={40} /> : <Avatar name={thread.title} size={40} />}
         <div className="chat-head-text">
           <strong>{thread.title}</strong>
           <small>
@@ -161,7 +161,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
       <div className={`chat-body chat-${variant}`}>
         {!total ? (
           <div className="chat-empty">
-            <Avatar name={thread.title} size={72} />
+            <Avatar name={thread.title} src={thread.photo} size={72} />
             <strong>{thread.title}</strong>
             <p>This chat has no messages in your export.</p>
           </div>
@@ -205,7 +205,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
             components={{
               Header: () => (
                 <div className="chat-intro">
-                  {thread.isGroup ? <GroupAvatar names={others} size={64} /> : <Avatar name={thread.title} size={64} />}
+                  {thread.photo ? <Avatar name={thread.title} src={thread.photo} size={64} /> : thread.isGroup ? <GroupAvatar names={others} size={64} /> : <Avatar name={thread.title} size={64} />}
                   <strong>{thread.title}</strong>
                   <small>The start of your conversation{thread.firstTime ? ` · ${fullDate(thread.firstTime)}` : ''}</small>
                 </div>

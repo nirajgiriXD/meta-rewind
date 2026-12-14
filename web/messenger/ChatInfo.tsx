@@ -22,7 +22,7 @@ export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; o
     <aside className="chat-info">
       <button className="panel-close" onClick={onClose} title="Close"><X size={18} /></button>
       <div className="chat-info-top">
-        {thread.isGroup ? <GroupAvatar names={others} size={80} /> : <Avatar name={thread.title} size={80} />}
+        {thread.photo ? <Avatar name={thread.title} src={thread.photo} size={80} /> : thread.isGroup ? <GroupAvatar names={others} size={80} /> : <Avatar name={thread.title} size={80} />}
         <strong>{thread.title}</strong>
         <small>{plural(thread.messageCount, 'message')}</small>
         {thread.firstTime && thread.lastTime && <small>{fullDate(thread.firstTime)} – {fullDate(thread.lastTime)}</small>}

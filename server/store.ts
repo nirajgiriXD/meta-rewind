@@ -127,7 +127,9 @@ export class Store {
   }
 
   owner() {
-    return { names: [...this.ownerNames], displayName: this.ownerDisplay, username: this.ownerUsername };
+    const has = (p: Source['platform']) => this.sources.some((s) => s.platform === p);
+    const avatar = (has('facebook') ? this.fbProfile().avatar : undefined) ?? (has('instagram') ? this.igProfile().avatar : undefined);
+    return { names: [...this.ownerNames], displayName: this.ownerDisplay, username: this.ownerUsername, avatar };
   }
 
   // ------------------------------------------------------------ chats
@@ -195,7 +197,7 @@ export class Store {
         const thread: Thread = {
           summary: {
             id, app, title, participants: people, isGroup, folder: raw.folder, sources: [raw.source],
-            messageCount: 0, mediaCount: 0,
+            messageCount: 0, mediaCount: 0, photo: raw.photo?.url,
           },
           messages: raw.messages,
           lower: [],
@@ -211,6 +213,7 @@ export class Store {
 
   private mergeInto(t: Thread, raw: RawThread) {
     if (!t.summary.sources.includes(raw.source)) t.summary.sources.push(raw.source);
+    t.summary.photo ??= raw.photo?.url;
     if (t.summary.folder === 'e2ee' || (raw.folder === 'inbox' && t.summary.folder !== 'inbox')) t.summary.folder = raw.folder === 'e2ee' ? t.summary.folder : raw.folder;
     const seen = new Set(t.messages.map(dedupeKey));
     for (const m of raw.messages) if (!seen.has(dedupeKey(m))) t.messages.push(m);

@@ -99,7 +99,7 @@ export function ChatList({ app, activeId, base, title }: { app: ChatApp; activeI
               const who = t.lastSender && isMe(t.lastSender) ? 'You: ' : t.isGroup && t.lastSender ? `${t.lastSender.split(' ')[0]}: ` : '';
               return (
                 <Link to={`${base}/${t.id}`} className={`chat-item${t.id === activeId ? ' active' : ''}`}>
-                  {t.isGroup ? <GroupAvatar names={others} size={52} /> : <Avatar name={t.title} size={52} />}
+                  {t.photo ? <Avatar name={t.title} src={t.photo} size={52} /> : t.isGroup ? <GroupAvatar names={others} size={52} /> : <Avatar name={t.title} size={52} />}
                   <span className="chat-item-text">
                     <strong>{t.title}</strong>
                     <small>

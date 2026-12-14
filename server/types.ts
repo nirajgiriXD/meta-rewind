@@ -61,6 +61,7 @@ export interface ThreadSummary {
   lastSnippet?: string;
   lastSender?: string;
   mediaCount: number;
+  photo?: string; // the chat's own picture, when the export has one
 }
 
 export type ThreadFilter = 'inbox' | 'groups' | 'archived' | 'requests';
@@ -114,6 +115,7 @@ export interface Owner {
   names: string[]; // every display name / username that means "me"
   displayName: string;
   username?: string;
+  avatar?: string; // your own profile picture (other people's are not in Meta's exports)
 }
 
 export interface Overview {
