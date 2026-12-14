@@ -45,8 +45,8 @@ function hostOf(url?: string) {
 
 function Reactions({ msg }: { msg: Message }) {
   if (!msg.reactions.length) return null;
-  const emojis = [...new Set(msg.reactions.map((r) => r.emoji))].slice(0, 3);
-  const who = msg.reactions.map((r) => `${r.emoji} ${r.actor}`).join('\n');
+  const emojis = [...new Set(msg.reactions.map((r) => colorEmoji(r.emoji)))].slice(0, 3);
+  const who = msg.reactions.map((r) => `${colorEmoji(r.emoji)} ${r.actor}`).join('\n');
   return (
     <span className="reactions" title={who}>
       {emojis.join('')}
@@ -54,6 +54,10 @@ function Reactions({ msg }: { msg: Message }) {
     </span>
   );
 }
+
+/** Exports often store a heart as the plain "❤" character, which draws as a black text heart.
+ *  Adding the emoji marker (U+FE0F) makes it the red emoji heart. */
+const colorEmoji = (e: string) => e.replace(/\u2764(?!\uFE0F)/g, '\u2764\uFE0F');
 
 const SOURCE_LABEL: Record<Message['source'], string> = {
   facebook: 'From the Facebook export',
