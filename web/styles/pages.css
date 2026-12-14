@@ -76,3 +76,7 @@
 .search-results a > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .sr-top { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; }
 .sr-top small { margin-left: 4px; }
+.sr-section { margin-bottom: 22px; }
+.sr-heading { max-width: 820px; margin: 18px auto 10px; font-size: 18px; display: flex; align-items: baseline; gap: 6px; }
+.sr-heading button { margin-left: auto; font-size: 14px; font-weight: 600; color: var(--accent); }
+.sr-thumb { flex: none; width: 56px; height: 56px; border-radius: 8px; overflow: hidden; display: block; }

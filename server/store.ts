@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   Album, BrowseNode, ChatApp, Entry, FbFriends, FbProfile, Field, IgProfile, Memory, Message, Overview, PageData,
-  Person, Post, SearchHit, Stats, Story, ThreadMediaItem, ThreadSummary,
+  ArchiveHit, Person, Post, SearchHit, Stats, Story, ThreadMediaItem, ThreadSummary,
 } from './types.ts';
 import { mediaRef, scanSources, type Source } from './scan.ts';
 import { parsePage, type ParsedPage } from './parse/dyi-html.ts';
@@ -292,6 +292,29 @@ export class Store {
     }
     hits.sort((a, b) => b.message.time - a.message.time);
     return { total, hits };
+  }
+
+  /** Posts, photos, stories and people whose text or name contains `q`, newest first. */
+  searchArchive(q: string): ArchiveHit[] {
+    const needle = q.toLowerCase().trim();
+    if (!needle) return [];
+    const has = (...parts: (string | undefined)[]) => parts.some((p) => p?.toLowerCase().includes(needle));
+    const fb = this.sources.some((s) => s.platform === 'facebook');
+    const ig = this.sources.some((s) => s.platform === 'instagram');
+    const out: ArchiveHit[] = [];
+    if (fb) {
+      for (const p of this.fbPosts()) if (has(p.title, p.text, p.place)) out.push({ kind: 'fb-post', group: 'posts', title: p.title ?? 'Facebook post', text: p.text, time: p.time, media: p.media[0], link: '/facebook/profile' });
+      for (const a of this.fbAlbums()) for (const ph of a.photos) if (has(ph.description) || (has(a.name) && ph === a.photos[0])) out.push({ kind: 'fb-photo', group: 'posts', title: `Photo in ${a.name}`, text: ph.description, time: ph.time, media: ph.media, link: `/facebook/photos/${a.id}` });
+      const friends = this.fbFriends();
+      for (const f of friends.friends) if (has(f.name)) out.push({ kind: 'friend', group: 'people', title: f.name, text: 'Facebook friend', time: f.time, link: '/facebook/friends' });
+    }
+    if (ig) {
+      for (const p of this.igPosts()) if (has(p.text, p.place)) out.push({ kind: 'ig-post', group: 'posts', title: 'Instagram post', text: p.text, time: p.time, media: p.media[0], link: `/instagram/p/${p.id}` });
+      for (const s of this.igStories()) if (has(s.caption)) out.push({ kind: 'ig-story', group: 'posts', title: 'Instagram story', text: s.caption, time: s.time, media: s.media, link: `/instagram/stories/${s.id}` });
+      for (const f of this.igFollowers()) if (has(f.name)) out.push({ kind: 'follower', group: 'people', title: f.name, text: 'Follows you on Instagram', time: f.time, link: '/instagram/followers' });
+      for (const f of this.igFollowing()) if (has(f.name)) out.push({ kind: 'following', group: 'people', title: f.name, text: 'You follow them on Instagram', time: f.time, link: '/instagram/followers' });
+    }
+    return out.sort((a, b) => (b.time ?? 0) - (a.time ?? 0));
   }
 
   // ------------------------------------------------------------ Facebook

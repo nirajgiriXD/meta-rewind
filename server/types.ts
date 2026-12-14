@@ -217,6 +217,17 @@ export interface SearchHit {
   message: Message;
 }
 
+/** A search match outside the chats: a post, a photo, a story or a person. */
+export interface ArchiveHit {
+  kind: 'fb-post' | 'fb-photo' | 'ig-post' | 'ig-story' | 'friend' | 'follower' | 'following';
+  group: 'posts' | 'people';
+  title: string;
+  text?: string;
+  time?: number;
+  media?: MediaRef;
+  link: string;
+}
+
 export interface Memory {
   year: number;
   kind: 'post' | 'photo' | 'story' | 'ig-post' | 'friend' | 'follower' | 'chat';

@@ -109,6 +109,10 @@ api.get('/page', (req, res) => {
   res.json(data);
 });
 
+api.get('/search/archive', (req, res) => {
+  res.json(store.searchArchive(String(req.query.q ?? '')));
+});
+
 api.get('/stats', (req, res) => {
   const y = Number(req.query.year);
   res.json(store.stats(Number.isInteger(y) && y > 1900 ? y : null));
