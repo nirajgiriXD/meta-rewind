@@ -79,4 +79,7 @@ code { background: rgba(0,0,0,.06); padding: 1px 6px; border-radius: 4px; font-s
 .dock a { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: #4b4f56; }
 .dock a:hover { background: rgba(0,0,0,.06); }
 .dock a.active { background: #e7f0ff; color: #0866ff; }
+.dock { transition: transform .25s ease, opacity .25s ease; }
+.dock.tucked:not(:focus-within) { transform: translateY(calc(100% + 24px)); opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .dock { transition: none; } }
 .dock-sep { width: 1px; height: 22px; background: #dadde1; margin: 0 4px; }
