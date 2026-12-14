@@ -35,6 +35,8 @@
 .chat-head-actions button { width: 36px; height: 36px; border-radius: 50%; display: flex; align-items: center; justify-content: center; }
 .chat-head-actions button:hover { background: #f0f2f5; }
 .date-jump { position: relative; }
+.chat-notice { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 4; max-width: calc(100% - 32px); background: #1c1e21; color: #fff; font-size: 13px; padding: 8px 14px; border-radius: 18px; box-shadow: 0 4px 14px rgba(0,0,0,.2); cursor: pointer; animation: notice-in .2s ease-out; }
+@keyframes notice-in { from { opacity: 0; transform: translate(-50%, -6px); } }
 .date-pop { position: absolute; right: 0; top: 42px; background: #fff; border-radius: 10px; box-shadow: 0 6px 20px rgba(0,0,0,.18); padding: 8px; display: flex; gap: 6px; align-items: center; z-index: 5; }
 .date-pop input { border: 1px solid #ccd0d5; border-radius: 6px; padding: 6px; }
 .chat-body { flex: 1; min-height: 0; position: relative; }

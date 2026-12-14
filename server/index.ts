@@ -75,7 +75,8 @@ api.get('/threads/:id/media', (req, res) => {
 });
 
 api.get('/threads/:id/index-at', (req, res) => {
-  res.json({ index: store.indexAt(req.params.id, num(req.query.time, 0)) });
+  const index = store.indexAt(req.params.id, num(req.query.time, 0));
+  res.json({ index, time: store.thread(req.params.id)?.messages[index]?.time ?? null });
 });
 
 api.get('/search', (req, res) => {

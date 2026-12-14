@@ -78,6 +78,12 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
   const [win, setWin] = useState<Window | null>(null);
   const [highlight, setHighlight] = useState<number | null>(initialIndex ?? null);
   const [dateOpen, setDateOpen] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 5000);
+    return () => clearTimeout(t);
+  }, [notice]);
   const [atBottom, setAtBottom] = useState(true);
   const virtuoso = useRef<VirtuosoHandle>(null);
   const winRef = useRef<Window | null>(null);
@@ -197,10 +203,16 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
                   max={thread.lastTime ? new Date(thread.lastTime).toISOString().slice(0, 10) : undefined}
                   onChange={async (e) => {
                     if (!e.target.value) return;
-                    const t = new Date(`${e.target.value}T00:00:00`).getTime();
-                    const { index } = await get<{ index: number }>(`/api/threads/${thread.id}/index-at?time=${t}`);
+                    const picked = new Date(`${e.target.value}T00:00:00`);
+                    const { index, time: found } = await get<{ index: number; time: number | null }>(`/api/threads/${thread.id}/index-at?time=${picked.getTime()}`);
                     setDateOpen(false);
                     jumpTo(index);
+                    // Say so when that day had no messages and we landed on another day.
+                    const day = (t: number) => new Date(t).toDateString();
+                    if (found && day(found) !== day(picked.getTime())) {
+                      const when = found < picked.getTime() ? 'the last one before it' : 'the next one';
+                      setNotice(`No messages on ${fullDate(picked.getTime())}. Showing ${when}, ${fullDate(found)}.`);
+                    } else setNotice(null);
                   }}
                 />
                 <button onClick={() => setDateOpen(false)}><X size={16} /></button>
@@ -212,6 +224,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
         </div>
       </header>
       <div className={`chat-body chat-${variant}`}>
+        {notice && <div className="chat-notice" role="status" onClick={() => setNotice(null)}>{notice}</div>}
         {!total ? (
           <div className="chat-empty">
             <Avatar name={thread.title} src={thread.photo} size={72} />
