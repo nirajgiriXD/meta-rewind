@@ -65,7 +65,8 @@ export function parseHtmlThread(src: Source, dirRel: string, files: string[]): R
       const block = $(b);
       const h2 = block.children('h2').first().text().trim();
       if (h2.startsWith('Participants:')) {
-        participants = h2.replace(/^Participants:\s*/, '').split(/,\s+/).filter(Boolean);
+        // "Participants: A, B, C and D" (the last name is joined with "and").
+        participants = h2.replace(/^Participants:\s*/, '').split(/,\s+|\s+and\s+(?=[^,]+$)/).filter(Boolean);
         return;
       }
       const timeText = block.children('footer, ._a6-o').last().text().trim();
