@@ -8,7 +8,7 @@ import type { ChatApp, MessagePage, ThreadFilter, ThreadPage, ThreadSummary } fr
 const PORT = Number(process.env.PORT ?? 5179);
 const serveWeb = process.argv.includes('--serve-web');
 
-const store = new Store();
+let store = new Store();
 store.load();
 
 const app = express();
@@ -22,7 +22,10 @@ api.get('/overview', (_req, res) => {
 });
 
 api.post('/reload', (_req, res) => {
-  store.load();
+  // A fresh store, so nothing read from the old files is kept.
+  const next = new Store();
+  next.load();
+  store = next;
   res.json({ ok: true });
 });
 
