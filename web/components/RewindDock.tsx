@@ -1,5 +1,5 @@
 import { NavLink } from 'react-router-dom';
-import { CalendarHeart, Home, Search } from 'lucide-react';
+import { BarChart3, CalendarHeart, Home, Search } from 'lucide-react';
 import { FacebookMark, InstagramMark, MessengerMark } from './Marks.tsx';
 import { useOverview } from '../owner.tsx';
 
@@ -15,6 +15,7 @@ export function RewindDock() {
       {has('instagram') && <NavLink to="/instagram" title="Instagram"><InstagramMark size={20} /></NavLink>}
       <span className="dock-sep" />
       <NavLink to="/memories" title="On this day"><CalendarHeart size={18} /></NavLink>
+      <NavLink to="/stats" title="Your chats in numbers"><BarChart3 size={18} /></NavLink>
       <NavLink to="/search" title="Search everything"><Search size={18} /></NavLink>
     </nav>
   );

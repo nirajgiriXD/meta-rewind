@@ -109,6 +109,11 @@ api.get('/page', (req, res) => {
   res.json(data);
 });
 
+api.get('/stats', (req, res) => {
+  const y = Number(req.query.year);
+  res.json(store.stats(Number.isInteger(y) && y > 1900 ? y : null));
+});
+
 api.get('/memories', (req, res) => {
   const now = new Date();
   res.json(store.memories(num(req.query.month, now.getMonth() + 1), num(req.query.day, now.getDate())));

@@ -2,14 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type {
   Album, BrowseNode, ChatApp, Entry, FbFriends, FbProfile, Field, IgProfile, Memory, Message, Overview, PageData,
-  Person, Post, SearchHit, Story, ThreadMediaItem, ThreadSummary,
+  Person, Post, SearchHit, Stats, Story, ThreadMediaItem, ThreadSummary,
 } from './types.ts';
 import { mediaRef, scanSources, type Source } from './scan.ts';
 import { parsePage, type ParsedPage } from './parse/dyi-html.ts';
 import { parseJsonPage } from './parse/dyi-json.ts';
 import { parseE2eeThread, parseHtmlThread, parseJsonThread, type RawThread } from './parse/messages.ts';
 import { humanize, normName, shortId } from './util/text.ts';
-import { localDate, type Zone } from './util/time.ts';
+import { localDate, localParts, type Zone } from './util/time.ts';
 import { ChatCache } from './chat-cache.ts';
 
 const THREAD_FOLDERS = new Set(['inbox', 'archived_threads', 'filtered_threads', 'message_requests', 'e2ee_cutover']);
@@ -469,6 +469,97 @@ export class Store {
   }
 
   // ------------------------------------------------------------ overview + memories
+
+  private statsCache = new Map<number | null, Stats>();
+
+  /** Chat activity for one year, or for all years when `year` is null. */
+  stats(year: number | null): Stats {
+    const cached = this.statsCache.get(year);
+    if (cached) return cached;
+    const fallback: Zone = { kind: 'fixed', offsetMin: 0 };
+    const zoneOf = (app: ChatApp) => this.sources.find((s) => s.platform === (app === 'instagram' ? 'instagram' : 'facebook'))?.zone
+      ?? this.sources.find((s) => s.platform === 'messenger')?.zone ?? fallback;
+    const totals: Stats['totals'] = { messages: 0, sent: 0, received: 0, chats: 0, photos: 0, videos: 0, voice: 0, calls: 0, activeDays: 0 };
+    const perYear = new Map<number, Stats['perYear'][number]>();
+    const hours = Array<number>(24).fill(0);
+    const weekdays = Array<number>(7).fill(0);
+    const days = new Map<string, { messages: number; chats: Set<string>; link: string; top: Map<string, number> }>();
+    const chats: Stats['topChats'] = [];
+    let first: Stats['first'] = null;
+
+    for (const t of this.threads.values()) {
+      const zone = zoneOf(t.summary.app);
+      const base = t.summary.app === 'instagram' ? '/instagram/direct' : '/messenger';
+      let inChat = 0;
+      let sentInChat = 0;
+      t.messages.forEach((m, index) => {
+        if (m.kind === 'system') return;
+        const p = localParts(m.time, zone);
+        const mine = this.ownerNames.has(m.sender);
+        const py = perYear.get(p.y) ?? { year: p.y, messages: 0, sent: 0, received: 0 };
+        py.messages++;
+        if (mine) py.sent++; else py.received++;
+        perYear.set(p.y, py);
+        if (year !== null && p.y !== year) return;
+        inChat++;
+        if (mine) sentInChat++;
+        totals.messages++;
+        if (mine) totals.sent++; else totals.received++;
+        hours[p.hour]++;
+        weekdays[p.weekday]++;
+        if (m.kind === 'call') totals.calls++;
+        for (const x of m.media) {
+          if (x.kind === 'image' || x.kind === 'gif') totals.photos++;
+          else if (x.kind === 'video') totals.videos++;
+          else if (x.kind === 'audio') totals.voice++;
+        }
+        const key = `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}`;
+        let day = days.get(key);
+        if (!day) days.set(key, (day = { messages: 0, chats: new Set(), link: '', top: new Map() }));
+        day.messages++;
+        day.chats.add(t.summary.id);
+        const n = (day.top.get(t.summary.id) ?? 0) + 1;
+        day.top.set(t.summary.id, n);
+        if (n === 1 && !day.link) day.link = `${base}/${t.summary.id}?at=${index}`;
+        if (!first || m.time < first.time) first = { time: m.time, sender: m.sender, title: t.summary.title, text: m.text?.slice(0, 160), link: `${base}/${t.summary.id}?at=${index}` };
+      });
+      if (inChat) {
+        totals.chats++;
+        chats.push({ id: t.summary.id, app: t.summary.app, title: t.summary.title, photo: t.summary.photo, people: t.summary.participants, isGroup: t.summary.isGroup, messages: inChat, sent: sentInChat });
+      }
+    }
+
+    totals.activeDays = days.size;
+    let busiestDay: Stats['busiestDay'] = null;
+    for (const [date, d] of days) {
+      if (!busiestDay || d.messages > busiestDay.messages) {
+        // Link to the chat that was busiest that day.
+        const [topId] = [...d.top].sort((a, b) => b[1] - a[1])[0];
+        const t = this.threads.get(topId)!;
+        const zone = zoneOf(t.summary.app);
+        const index = t.messages.findIndex((m) => {
+          const p = localParts(m.time, zone);
+          return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}` === date;
+        });
+        const base = t.summary.app === 'instagram' ? '/instagram/direct' : '/messenger';
+        busiestDay = { date, messages: d.messages, chats: d.chats.size, link: `${base}/${topId}?at=${Math.max(0, index)}` };
+      }
+    }
+    const years = [...perYear.keys()].sort((a, b) => b - a);
+    const out: Stats = {
+      year,
+      years,
+      totals,
+      perYear: years.map((y) => perYear.get(y)!).reverse(),
+      hours,
+      weekdays,
+      topChats: chats.sort((a, b) => b.messages - a.messages).slice(0, 10),
+      busiestDay,
+      first,
+    };
+    this.statsCache.set(year, out);
+    return out;
+  }
 
   overview(): Overview {
     const has = (p: Source['platform']) => this.sources.some((s) => s.platform === p);

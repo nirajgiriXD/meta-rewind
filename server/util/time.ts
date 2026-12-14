@@ -102,7 +102,13 @@ export function detectZone(html: string): Zone {
 
 /** Calendar date of an instant, as seen in the export's zone. */
 export function localDate(t: number, zone: Zone): { y: number; m: number; d: number } {
+  const { y, m, d } = localParts(t, zone);
+  return { y, m, d };
+}
+
+/** Local calendar parts, plus the hour (0-23) and weekday (0 = Monday). */
+export function localParts(t: number, zone: Zone): { y: number; m: number; d: number; hour: number; weekday: number } {
   const off = zone.kind === 'fixed' ? zone.offsetMin : zoneOffsetAt(t, zone.name);
   const d = new Date(t + off * 60000);
-  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate() };
+  return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), hour: d.getUTCHours(), weekday: (d.getUTCDay() + 6) % 7 };
 }

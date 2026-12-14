@@ -136,6 +136,19 @@ export interface Overview {
   };
 }
 
+/** Chat activity numbers for the stats page. `year` null means all years. */
+export interface Stats {
+  year: number | null;
+  years: number[];
+  totals: { messages: number; sent: number; received: number; chats: number; photos: number; videos: number; voice: number; calls: number; activeDays: number };
+  perYear: { year: number; messages: number; sent: number; received: number }[];
+  hours: number[];
+  weekdays: number[];
+  topChats: { id: string; app: ChatApp; title: string; photo?: string; people: string[]; isGroup: boolean; messages: number; sent: number }[];
+  busiestDay: { date: string; messages: number; chats: number; link: string } | null;
+  first: { time: number; sender: string; title: string; text?: string; link: string } | null;
+}
+
 export interface FbProfile {
   name: string;
   avatar?: string;

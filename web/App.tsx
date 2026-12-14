@@ -10,6 +10,7 @@ import Home from './pages/Home.tsx';
 // Each page is downloaded the first time it is opened.
 const Memories = lazy(() => import('./pages/Memories.tsx'));
 const SearchPage = lazy(() => import('./pages/Search.tsx'));
+const StatsPage = lazy(() => import('./pages/Stats.tsx'));
 const Messenger = lazy(() => import('./messenger/Messenger.tsx'));
 const FacebookLayout = lazy(() => import('./facebook/FacebookLayout.tsx'));
 const FbProfile = lazy(() => import('./facebook/Profile.tsx'));
@@ -36,6 +37,7 @@ export default function App() {
           <Route path="/" element={<Home />} />
           <Route path="/memories" element={<Memories />} />
           <Route path="/search" element={<SearchPage />} />
+          <Route path="/stats" element={<StatsPage />} />
           <Route path="/messenger" element={<Messenger />} />
           <Route path="/messenger/:threadId" element={<Messenger />} />
           <Route path="/facebook" element={<FacebookLayout />}>
