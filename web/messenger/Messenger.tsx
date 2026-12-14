@@ -34,7 +34,8 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
 
   return (
     <ChatGalleryContext.Provider value={gallery.open}>
-    <div className={`chat-app chat-app-${variant}${panel ? ' with-panel' : ''}`}>
+    {/* has-open: a chat is in the address. On a phone that chat fills the screen; without one, the list does. */}
+    <div className={`chat-app chat-app-${variant}${panel ? ' with-panel' : ''}${threadId ? ' has-open' : ''}`}>
       <ChatList app={app} activeId={activeId} base={base} title={title} />
       {waiting ? (
         <section className="chat"><Spinner label="Opening chat…" /></section>
@@ -43,6 +44,7 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
           key={`${active.id}:${at ?? ''}`}
           thread={active}
           variant={variant}
+          backTo={base}
           initialIndex={at !== null ? Number(at) : undefined}
           register={register}
           onToggleInfo={() => setPanel((p) => (p === 'info' ? null : 'info'))}

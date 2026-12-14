@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
-import { ArrowDown, CalendarSearch, Info, Search, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { ArrowDown, ArrowLeft, CalendarSearch, Info, Search, X } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
 import { get } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
@@ -28,6 +29,8 @@ interface Props {
   variant: Variant;
   initialIndex?: number;
   onToggleInfo: () => void;
+  /** Where the back arrow goes. The arrow shows only on small screens. */
+  backTo?: string;
   onToggleSearch: () => void;
   register: (h: ChatViewHandle) => void;
 }
@@ -72,7 +75,7 @@ async function fetchMessages(threadId: string, start: number, end: number): Prom
   return ((await r.json()) as MessagePage).messages;
 }
 
-export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, register }: Props) {
+export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, register, backTo }: Props) {
   const isMe = useIsMe();
   const total = thread.messageCount;
   const [win, setWin] = useState<Window | null>(null);
@@ -182,6 +185,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
   return (
     <section className="chat">
       <header className="chat-head">
+        {backTo && <Link to={backTo} className="chat-back" title="All chats" aria-label="All chats"><ArrowLeft size={22} /></Link>}
         {thread.photo ? <Avatar name={thread.title} src={thread.photo} size={40} /> : thread.isGroup ? <GroupAvatar names={others} size={40} /> : <Avatar name={thread.title} size={40} />}
         <div className="chat-head-text">
           <strong>{thread.title}</strong>

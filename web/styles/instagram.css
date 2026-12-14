@@ -89,3 +89,20 @@
   .ig-head .avatar { width: 90px !important; height: 90px !important; }
   .ig-modal-side { display: none; }
 }
+@media (max-width: 600px) {
+  .ig-nav { width: 56px; padding: 8px 4px 16px; }
+  .ig-nav a { padding: 10px; justify-content: center; }
+  .ig-profile { padding: 16px 12px 80px; }
+  .ig-head { gap: 16px; padding: 0 0 20px; align-items: flex-start; }
+  .ig-head .avatar { width: 77px !important; height: 77px !important; }
+  .ig-head section { gap: 10px; min-width: 0; }
+  .ig-head-row { flex-wrap: wrap; gap: 8px; }
+  .ig-counts { gap: 14px; font-size: 14px; flex-wrap: wrap; }
+  .ig-highlights { gap: 16px; padding: 0 0 20px; }
+  .ig-hl-ring { width: 64px; height: 64px; }
+  .ig-tabs { gap: 30px; }
+  .ig-grid { gap: 2px; }
+  .ig-modal-box { max-width: 100vw; height: 100vh; border-radius: 0; }
+  .ig-modal-media { width: 100vw; }
+  .ig-modal-step { display: none; }
+}

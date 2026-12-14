@@ -116,3 +116,11 @@
   .fb-search { width: 40px; }
   .fb-search input { display: none; }
 }
+@media (max-width: 600px) {
+  .fb-top { grid-template-columns: auto 1fr auto; padding: 0 8px; gap: 6px; }
+  .fb-top-mid { gap: 0; justify-content: center; }
+  .fb-top-mid a { width: 44px; }
+  .fb-search { width: 36px; padding: 9px; }
+  .fb-search input { display: none; }
+  .fb-top-right { gap: 6px; }
+}

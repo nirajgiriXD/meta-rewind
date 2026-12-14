@@ -144,8 +144,17 @@
 .chat-instagram .row.theirs .bubble { background: #efefef; }
 .chat-instagram .bubble { border-radius: 22px; }
 
+.chat-back { display: none; width: 36px; height: 36px; margin-left: -8px; border-radius: 50%; align-items: center; justify-content: center; color: inherit; flex: none; }
+.chat-back:hover { background: #f0f2f5; }
 @media (max-width: 900px) {
-  .chat-app, .chat-app.with-panel { grid-template-columns: 1fr; }
-  .chat-list { display: none; }
+  .chat-app, .chat-app.with-panel { grid-template-columns: minmax(0, 1fr); }
+  /* One pane at a time: the list, or the open chat with a back arrow. */
+  .chat-app:not(.has-open) > .chat { display: none; }
+  .chat-app.has-open > .chat-list { display: none; }
+  .chat-list { border-right: 0; }
+  .chat-back { display: flex; }
+  .chat-head { padding: 8px 10px; }
+  .chat-head-actions { gap: 0; }
   .chat-info { position: fixed; inset: 0; background: #fff; z-index: 50; }
+  .date-pop { right: -80px; }
 }
