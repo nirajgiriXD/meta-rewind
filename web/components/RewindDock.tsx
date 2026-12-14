@@ -1,12 +1,14 @@
 import { useEffect, useState } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { BarChart3, CalendarHeart, Home, Search } from 'lucide-react';
+import { BarChart3, CalendarHeart, Home, Moon, Search, Sun } from 'lucide-react';
 import { FacebookMark, InstagramMark, MessengerMark } from './Marks.tsx';
 import { useOverview } from '../owner.tsx';
+import { useTheme } from '../theme.ts';
 
 /** Small floating switcher, present on every screen, to hop between the three apps. */
 export function RewindDock() {
   const o = useOverview();
+  const [theme, toggleTheme] = useTheme();
   const hidden = useHideOnScroll();
   const has = (p: string) => o.sources.some((s) => s.platform === p);
   return (
@@ -19,6 +21,9 @@ export function RewindDock() {
       <NavLink to="/memories" title="On this day"><CalendarHeart size={18} /></NavLink>
       <NavLink to="/stats" title="Your chats in numbers"><BarChart3 size={18} /></NavLink>
       <NavLink to="/search" title="Search everything"><Search size={18} /></NavLink>
+      <button className="dock-theme" onClick={toggleTheme} title={theme === 'dark' ? 'Light mode' : 'Dark mode'} aria-label={theme === 'dark' ? 'Light mode' : 'Dark mode'}>
+        {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+      </button>
     </nav>
   );
 }
