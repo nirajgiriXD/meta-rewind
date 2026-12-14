@@ -1,0 +1,160 @@
+import { memo, useState } from 'react';
+import { FileText, Phone, PhoneMissed, Video } from 'lucide-react';
+import type { Message } from '../../server/types.ts';
+import { Avatar } from '../components/Avatar.tsx';
+import { Lightbox } from '../components/Lightbox.tsx';
+import { fullDateTime, isOnlyEmoji, linkify, separatorWhen } from '../util.ts';
+
+export type Variant = 'messenger' | 'instagram';
+
+interface Props {
+  msg: Message;
+  prev?: Message;
+  next?: Message;
+  mine: boolean;
+  isGroup: boolean;
+  highlight: boolean;
+  variant: Variant;
+}
+
+const GROUP_GAP = 5 * 60 * 1000;
+const SEPARATOR_GAP = 60 * 60 * 1000;
+
+function sameRun(a: Message | undefined, b: Message | undefined) {
+  return !!a && !!b && a.sender === b.sender && Math.abs(a.time - b.time) < GROUP_GAP && a.kind !== 'system' && b.kind !== 'system' && a.kind !== 'call' && b.kind !== 'call';
+}
+
+function Text({ text }: { text: string }) {
+  return (
+    <>
+      {linkify(text).map((part, i) =>
+        typeof part === 'string' ? <span key={i}>{part}</span> : <a key={i} href={part.href} target="_blank" rel="noreferrer">{part.href}</a>,
+      )}
+    </>
+  );
+}
+
+function hostOf(url?: string) {
+  try {
+    return url ? new URL(url).hostname.replace(/^www\./, '') : '';
+  } catch {
+    return '';
+  }
+}
+
+function Reactions({ msg }: { msg: Message }) {
+  if (!msg.reactions.length) return null;
+  const emojis = [...new Set(msg.reactions.map((r) => r.emoji))].slice(0, 3);
+  const who = msg.reactions.map((r) => `${r.emoji} ${r.actor}`).join('\n');
+  return (
+    <span className="reactions" title={who}>
+      {emojis.join('')}
+      {msg.reactions.length > 1 && <span className="reactions-n">{msg.reactions.length}</span>}
+    </span>
+  );
+}
+
+const SOURCE_LABEL: Record<Message['source'], string> = {
+  facebook: 'From the Facebook export',
+  e2ee: 'From the encrypted Messenger export',
+  instagram: 'From the Instagram export',
+};
+
+function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight }: Props) {
+  const [lightbox, setLightbox] = useState<number | null>(null);
+  const showSeparator = !prev || msg.time - prev.time > SEPARATOR_GAP;
+  const first = showSeparator || !sameRun(prev, msg);
+  const last = !sameRun(msg, next) || (!!next && next.time - msg.time > SEPARATOR_GAP);
+  const separator = showSeparator && <div className="chat-sep">{separatorWhen(msg.time)}</div>;
+
+  if (msg.kind === 'system') {
+    return (
+      <div className="row-wrap">
+        {separator}
+        <div className={`chat-system${highlight ? ' hl' : ''}`} title={fullDateTime(msg.time)}>{msg.text}</div>
+      </div>
+    );
+  }
+
+  if (msg.kind === 'call') {
+    const missed = /missed/i.test(msg.text ?? '');
+    const video = /video/i.test(msg.text ?? '');
+    return (
+      <div className="row-wrap">
+        {separator}
+        <div className={`row ${mine ? 'mine' : 'theirs'}${highlight ? ' hl' : ''}`}>
+          {!mine && <span className="row-avatar" />}
+          <div className="call-pill" title={fullDateTime(msg.time)}>
+            <span className={`call-icon${missed ? ' missed' : ''}`}>{missed ? <PhoneMissed size={18} /> : video ? <Video size={18} /> : <Phone size={18} />}</span>
+            <span>
+              <strong>{msg.text ?? (video ? 'Video chat' : 'Audio call')}</strong>
+              {msg.callInfo && <small>{msg.callInfo.replace(/^Duration:\s*/, '')}</small>}
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const images = msg.media.filter((m) => m.kind === 'image' || m.kind === 'gif');
+  const stickers = msg.media.filter((m) => m.kind === 'sticker');
+  const videos = msg.media.filter((m) => m.kind === 'video');
+  const audios = msg.media.filter((m) => m.kind === 'audio');
+  const files = msg.media.filter((m) => m.kind === 'file');
+  const bigEmoji = msg.text && !msg.media.length && !msg.share && isOnlyEmoji(msg.text);
+  const shape = `${first ? 'first' : ''} ${last ? 'last' : ''}`;
+
+  return (
+    <div className="row-wrap">
+      {separator}
+      {isGroup && !mine && first && <div className="row-sender">{msg.sender}</div>}
+      <div className={`row ${mine ? 'mine' : 'theirs'}${highlight ? ' hl' : ''}`} title={`${fullDateTime(msg.time)} · ${SOURCE_LABEL[msg.source]}`}>
+        {!mine && <span className="row-avatar">{last && <Avatar name={msg.sender} size={28} />}</span>}
+        <div className={`stack ${msg.reactions.length ? 'has-reactions' : ''}`}>
+          {msg.kind === 'unsent' && <div className={`bubble unsent ${shape}`}>{mine ? 'You unsent a message' : `${msg.sender.split(' ')[0]} unsent a message`}</div>}
+
+          {!!images.length && (
+            <div className={`media-grid n${Math.min(images.length, 3)}`}>
+              {images.map((m, i) => (
+                <button key={m.url} className="media-cell" onClick={() => setLightbox(i)}>
+                  <img src={m.url} loading="lazy" alt="" />
+                </button>
+              ))}
+            </div>
+          )}
+          {stickers.map((m) => <img key={m.url} className="sticker" src={m.url} loading="lazy" alt="Sticker" />)}
+          {videos.map((m) => <video key={m.url} className="chat-video" src={m.url} controls preload="metadata" />)}
+          {audios.map((m) => (
+            <div key={m.url} className={`bubble audio ${shape}`}>
+              <audio src={m.url} controls preload="none" />
+            </div>
+          ))}
+          {files.map((m) => (
+            <a key={m.url} className={`bubble file ${shape}`} href={m.url} target="_blank" rel="noreferrer">
+              <FileText size={20} /> {m.name}
+            </a>
+          ))}
+
+          {msg.share && (
+            msg.share.url ? (
+              <a className={`share-card ${shape}`} href={msg.share.url} target="_blank" rel="noreferrer">
+                {msg.share.title && <strong>{msg.share.title}</strong>}
+                {msg.share.text && <span className="share-text">{msg.share.text}</span>}
+                <small>{hostOf(msg.share.url) || msg.share.url}</small>
+              </a>
+            ) : (
+              <div className={`share-card missing ${shape}`}>{msg.share.text}</div>
+            )
+          )}
+
+          {msg.text && (bigEmoji ? <div className="big-emoji">{msg.text}</div> : <div className={`bubble text ${shape}`}><Text text={msg.text} /></div>)}
+          {!msg.text && !msg.media.length && !msg.share && msg.kind !== 'unsent' && <div className={`bubble unsent ${shape}`}>Attachment not available</div>}
+          <Reactions msg={msg} />
+        </div>
+      </div>
+      {lightbox !== null && <Lightbox items={images.map((media) => ({ media, caption: `${msg.sender} · ${fullDateTime(msg.time)}` }))} index={lightbox} onIndex={setLightbox} onClose={() => setLightbox(null)} />}
+    </div>
+  );
+}
+
+export const MessageRow = memo(MessageRowImpl);
