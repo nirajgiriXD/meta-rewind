@@ -19,6 +19,7 @@ const FbFriends = lazy(() => import('./facebook/Friends.tsx'));
 const FbAbout = lazy(() => import('./facebook/About.tsx'));
 const FbFeed = lazy(() => import('./facebook/Feed.tsx'));
 const FbInformation = lazy(() => import('./facebook/Information.tsx'));
+const FbOnThisDay = lazy(() => import('./facebook/OnThisDay.tsx'));
 const InstagramLayout = lazy(() => import('./instagram/InstagramLayout.tsx'));
 const IgProfile = lazy(() => import('./instagram/IgProfile.tsx'));
 const IgFollowers = lazy(() => import('./instagram/Followers.tsx'));
@@ -47,6 +48,7 @@ export default function App() {
             <Route path="friends" element={<FbProfile tab="friends"><FbFriends /></FbProfile>} />
             <Route path="photos" element={<FbProfile tab="photos"><FbPhotos /></FbProfile>} />
             <Route path="photos/:albumId" element={<FbProfile tab="photos"><FbPhotos /></FbProfile>} />
+            <Route path="memories" element={<FbOnThisDay />} />
             <Route path="information/*" element={<FbInformation />} />
           </Route>
           <Route path="/instagram" element={<InstagramLayout />}>
