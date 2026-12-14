@@ -31,15 +31,16 @@ export function RewindDock() {
 /** True while you scroll down (so the dock gets out of the way), false once you scroll up,
  *  move the mouse to the bottom-left corner, or open another page. It follows what you do
  *  (wheel, swipe, keys) rather than scroll positions, because chats move their own scroll
- *  position when they load older messages. Scrolling inside an open chat leaves the dock
- *  where it is: there you scroll all the time, and the dock does not cover the chat. */
+ *  position when they load older messages. Scrolling inside an open chat, or the panel beside
+ *  it (info, search, ask), leaves the dock where it is: there you scroll all the time, and the
+ *  dock does not cover them. */
 function useHideOnScroll(): boolean {
   const [hidden, setHidden] = useState(false);
   const { pathname } = useLocation();
   useEffect(() => setHidden(false), [pathname]);
   useEffect(() => {
     let touchY: number | null = null;
-    const inChat = (t: EventTarget | null) => t instanceof Element && !!t.closest('.chat');
+    const inChat = (t: EventTarget | null) => t instanceof Element && !!t.closest('.chat, .chat-info');
     const onWheel = (e: WheelEvent) => {
       if (inChat(e.target)) return;
       if (e.deltaY > 4) setHidden(true);
