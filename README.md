@@ -1,0 +1,73 @@
+# Meta Rewind
+
+**Revisit every connection, conversation, and memory.**
+
+Meta Rewind turns your downloaded Facebook, Messenger and Instagram data into screens that look and feel like the apps, so you can scroll back through old chats, posts, photos and stories as if you were there again.
+
+Everything runs on your own computer. Nothing is uploaded anywhere.
+
+## What you get
+
+- **Messenger**: every chat, with bubbles, photos, videos, voice messages, stickers, reactions, calls and shared links. Your Facebook chat history and your separately downloaded **end-to-end encrypted chats are merged into one conversation per person**. You can search inside a chat, jump to any date, and browse a chat's shared media.
+- **Facebook**: a feed of your posts, your profile (intro, about, friends, photos and albums), friends since dates, sent, received and removed requests, and who you follow.
+- **Instagram**: your profile grid, post viewer with carousels, a story player, Direct messages, followers, following and who doesn't follow you back.
+- **Your information / Your activity**: every other page in your download (likes, comments, searches, logins, ads, settings and more), readable and filterable.
+- **On this day**: posts, photos, stories, new friends and chats from the same date in past years.
+- **Search everything**: one search box across all your Messenger and Instagram messages.
+
+## 1. Download your data from Meta
+
+In the Accounts Center go to **Your information and permissions → Download your information**.
+
+- **Facebook** and **Instagram**: request a download to your device. HTML and JSON both work. Choose **All time** to get everything, or a shorter date range.
+- **Messenger encrypted chats**: newer Messenger chats are end-to-end encrypted and are **not** in the Facebook download. Download them separately from Messenger's settings, under the end-to-end encrypted chats / message storage section (the menu names change from time to time).
+
+Unzip each download.
+
+## 2. Put the folders in `data/`
+
+```
+meta-rewind/
+└── data/
+    ├── facebook-yourname-…/     ← Facebook download
+    ├── messenger-yourname-…/    ← encrypted Messenger chats
+    └── instagram-yourname-…/    ← Instagram download
+```
+
+The app decides what each folder is from its name: it must contain `facebook`, `messenger` or `instagram`. You can keep Meta's own folder names. If a download comes in several parts, put each part in its own folder (for example `facebook-part1`, `facebook-part2`).
+
+Everything in `data/` is ignored by git, so your data never gets committed.
+
+## 3. Run it
+
+You need [Node.js](https://nodejs.org) 20 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:5173.
+
+To run the built version instead (a single server on one port):
+
+```bash
+npm start
+```
+
+Then open http://localhost:5179.
+
+If you add or replace folders in `data/`, restart the app.
+
+## How it works
+
+- `server/` is a small Express server. On start it scans `data/`, reads every chat, and merges Facebook chats with the encrypted Messenger chats (matched by the people in them, then by name; duplicates are dropped). Other pages are read when you open them. Photos and videos are served straight from your export folders.
+- `server/parse/` holds the readers: one general reader for Meta's HTML pages, one for Meta's JSON files, and readers for HTML chats, JSON chats and encrypted chat exports.
+- Meta's HTML pages print times without a time zone. The app works out each export's zone from the page header, so messages from all three downloads line up in the right order.
+- `web/` is a React app (Vite). Long chats are loaded in pieces as you scroll, so even chats with tens of thousands of messages stay fast.
+
+## Notes
+
+- Meta's exports don't include other people's profile pictures, so people are shown with coloured initials.
+- Some shared posts and reels in encrypted chats arrive empty in the export. They are shown as "attachment not included".
+- This is a personal viewer for your own data. It is not affiliated with Meta.
