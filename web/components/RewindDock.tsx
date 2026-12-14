@@ -54,8 +54,8 @@ function useHideOnScroll(): boolean {
       touchY = y;
     };
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest('input, textarea, select, [contenteditable="true"]')) return;
+      const t = e.target;
+      if (t instanceof Element && t.closest('input, textarea, select, [contenteditable="true"]')) return;
       if (['PageDown', 'ArrowDown', 'End', ' '].includes(e.key)) setHidden(true);
       else if (['PageUp', 'ArrowUp', 'Home'].includes(e.key)) setHidden(false);
     };
