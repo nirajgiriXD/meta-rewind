@@ -10,6 +10,7 @@ import { parseJsonPage } from './parse/dyi-json.ts';
 import { parseE2eeThread, parseHtmlThread, parseJsonThread, type RawThread } from './parse/messages.ts';
 import { humanize, normName, shortId } from './util/text.ts';
 import { localDate, type Zone } from './util/time.ts';
+import { ChatCache } from './chat-cache.ts';
 
 const THREAD_FOLDERS = new Set(['inbox', 'archived_threads', 'filtered_threads', 'message_requests', 'e2ee_cutover']);
 
@@ -39,6 +40,7 @@ export class Store {
   ownerNames = new Set<string>();
   ownerDisplay = '';
   ownerUsername?: string;
+  private cacheNote = '';
 
   load() {
     const t0 = Date.now();
@@ -47,7 +49,7 @@ export class Store {
     this.loadThreads();
     console.log(
       `[meta-rewind] ${this.sources.length} export(s): ${this.sources.map((s) => `${s.platform} (${s.format})`).join(', ') || 'none'}; ` +
-        `${this.threads.size} chats loaded in ${Date.now() - t0} ms`,
+        `${this.threads.size} chats loaded in ${Date.now() - t0} ms (${this.cacheNote})`,
     );
   }
 
@@ -153,11 +155,13 @@ export class Store {
 
   private loadThreads() {
     const raws: { app: ChatApp; raw: RawThread }[] = [];
+    const cache = new ChatCache();
     for (const src of this.sources) {
       const app: ChatApp = src.platform === 'instagram' ? 'instagram' : 'messenger';
       for (const t of this.findThreadDirs(src)) {
         try {
-          raws.push({ app, raw: t.json ? parseJsonThread(src, t.dir, t.files) : parseHtmlThread(src, t.dir, t.files) });
+          const raw = cache.get(src, t.files.map((f) => `${t.dir}/${f}`), () => (t.json ? parseJsonThread(src, t.dir, t.files) : parseHtmlThread(src, t.dir, t.files)));
+          if (raw) raws.push({ app, raw });
         } catch (e) {
           console.warn(`[meta-rewind] could not read chat ${t.dir}:`, (e as Error).message);
         }
@@ -165,7 +169,7 @@ export class Store {
       if (src.platform === 'messenger') {
         for (const rel of this.allFiles(src).filter((f) => f.endsWith('.json') && !f.includes('/'))) {
           try {
-            const raw = parseE2eeThread(src, rel);
+            const raw = cache.get(src, [rel], () => parseE2eeThread(src, rel));
             if (raw) raws.push({ app, raw });
           } catch (e) {
             console.warn(`[meta-rewind] could not read chat ${rel}:`, (e as Error).message);
@@ -173,6 +177,8 @@ export class Store {
         }
       }
     }
+    cache.save();
+    this.cacheNote = cache.misses ? `${cache.hits} from cache, ${cache.misses} read` : 'all from cache';
     // Older (Facebook) history first, so a merged chat keeps the Facebook chat's id.
     raws.sort((a, b) => Number(a.raw.source === 'e2ee') - Number(b.raw.source === 'e2ee'));
 
