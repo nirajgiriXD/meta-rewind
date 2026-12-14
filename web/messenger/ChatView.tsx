@@ -316,7 +316,6 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
       <footer className="chat-compose">
         <div className="compose-fake">
           This is a memory. You can read it, but not reply.
-          {onSimulate && <button className="compose-sim" onClick={onSimulate}><Sparkles size={14} /> Chat with an AI copy</button>}
         </div>
       </footer>
     </section>

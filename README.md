@@ -70,7 +70,7 @@ If you add or replace folders in `data/`, restart the app.
 
 ## Chat with an AI copy
 
-Open any chat and press **Chat with an AI copy** (or the ✨ button at the top). You write, and an AI answers the way the other person (or people, in a group) texted you.
+Open any chat and press the ✨ button at the top. You write, and an AI answers the way the other person (or people, in a group) texted you.
 
 - First, plain code reads the whole chat and measures how each person texts: message length, how many messages in a row, emoji, how they laugh, favourite words, which script they write in.
 - **Read the chat** lets the AI read samples of each person once and write short notes about them. The notes are saved in `data/.cache/sim/`, so this runs once per chat.

@@ -46,9 +46,6 @@
 /* On a phone the app dock sits at the bottom left: keep the message box above it. */
 @media (max-width: 600px) { .chat-compose.sim-compose { padding-bottom: 70px; } }
 
-/* The "Chat with an AI copy" link in a real chat's bottom bar. */
-.compose-fake { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; }
-.compose-sim { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 13px; }
 
 /* The "Start chat?" popup (web/messenger/SimConfirm.tsx). */
 .sim-confirm-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; padding: 20px; animation: sim-fade .15s ease-out; }
