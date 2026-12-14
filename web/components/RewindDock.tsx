@@ -31,19 +31,22 @@ export function RewindDock() {
 /** True while you scroll down (so the dock gets out of the way), false once you scroll up,
  *  move the mouse to the bottom-left corner, or open another page. It follows what you do
  *  (wheel, swipe, keys) rather than scroll positions, because chats move their own scroll
- *  position when they load older messages. */
+ *  position when they load older messages. Scrolling inside an open chat leaves the dock
+ *  where it is: there you scroll all the time, and the dock does not cover the chat. */
 function useHideOnScroll(): boolean {
   const [hidden, setHidden] = useState(false);
   const { pathname } = useLocation();
   useEffect(() => setHidden(false), [pathname]);
   useEffect(() => {
     let touchY: number | null = null;
+    const inChat = (t: EventTarget | null) => t instanceof Element && !!t.closest('.chat');
     const onWheel = (e: WheelEvent) => {
+      if (inChat(e.target)) return;
       if (e.deltaY > 4) setHidden(true);
       else if (e.deltaY < -4) setHidden(false);
     };
     const onTouchStart = (e: TouchEvent) => {
-      touchY = e.touches[0]?.clientY ?? null;
+      touchY = inChat(e.target) ? null : (e.touches[0]?.clientY ?? null);
     };
     const onTouchMove = (e: TouchEvent) => {
       const y = e.touches[0]?.clientY;
@@ -56,6 +59,7 @@ function useHideOnScroll(): boolean {
     const onKey = (e: KeyboardEvent) => {
       const t = e.target;
       if (t instanceof Element && t.closest('input, textarea, select, [contenteditable="true"]')) return;
+      if (inChat(t)) return;
       if (['PageDown', 'ArrowDown', 'End', ' '].includes(e.key)) setHidden(true);
       else if (['PageUp', 'ArrowUp', 'Home'].includes(e.key)) setHidden(false);
     };
