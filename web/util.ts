@@ -80,3 +80,10 @@ export function isOnlyEmoji(text: string): boolean {
   const t = text.trim();
   return t.length > 0 && t.length <= 12 && /^(\p{Extended_Pictographic}|\p{Emoji_Component}|‍|️|\s)+$/u.test(t) && !/^[\d#*\s]+$/.test(t);
 }
+
+export type ThumbSize = 160 | 320 | 640;
+
+/** A small copy of an export photo or video, for grids and previews. Other links pass through. */
+export function thumb(url: string, size: ThumbSize = 320): string {
+  return url.startsWith('/media/') ? `/thumb/${url.slice('/media/'.length)}?w=${size}` : url;
+}

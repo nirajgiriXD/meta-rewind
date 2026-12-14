@@ -43,6 +43,14 @@ code { background: rgba(0,0,0,.06); padding: 1px 6px; border-radius: 4px; font-s
 .link-btn { color: #0866ff; font-size: 13px; }
 .link-btn:hover { text-decoration: underline; }
 
+/* Photo and video previews */
+.media-thumb { position: relative; display: block; width: 100%; height: 100%; }
+.media-thumb > img, .media-thumb-blank { display: block; width: 100%; height: 100%; object-fit: cover; }
+.media-thumb-blank { background: #1c1e21; min-height: 60px; }
+.media-thumb-play { position: absolute; inset: 0; margin: auto; width: 34px; height: 34px; border-radius: 50%; background: rgba(0,0,0,.55); color: #fff; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+.lightbox-strip .media-thumb-play { width: 20px; height: 20px; }
+.lightbox-strip .media-thumb-play svg { width: 10px; height: 10px; }
+
 /* Lightbox */
 .lightbox { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.94); display: flex; align-items: center; justify-content: center; }
 .lightbox-top { position: absolute; top: 0; left: 0; right: 0; display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; color: #fff; z-index: 2; }

@@ -6,6 +6,7 @@ import { Avatar } from '../components/Avatar.tsx';
 import { Empty, Spinner } from '../components/Spinner.tsx';
 import { plural } from '../util.ts';
 import { PostCard } from './PostCard.tsx';
+import { MediaThumb } from '../components/MediaThumb.tsx';
 
 const ICONS: Record<string, React.ReactNode> = {
   work: <Briefcase size={20} />, school: <GraduationCap size={20} />, home: <Home size={20} />,
@@ -59,7 +60,7 @@ export default function Profile({ tab, children }: { tab: 'posts' | 'about' | 'f
             <div className="fb-card">
               <div className="fb-card-head"><h2>Photos</h2><Link to="/facebook/photos">See all photos</Link></div>
               <div className="fb-mini-grid">
-                {photos.map((p) => <Link key={p.media.url} to="/facebook/photos"><img src={p.media.url} loading="lazy" alt="" /></Link>)}
+                {photos.map((p) => <Link key={p.media.url} to="/facebook/photos"><MediaThumb media={p.media} /></Link>)}
               </div>
             </div>
             <div className="fb-card">

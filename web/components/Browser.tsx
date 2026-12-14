@@ -7,6 +7,7 @@ import { Lightbox } from './Lightbox.tsx';
 import { Empty, Spinner } from './Spinner.tsx';
 import { fullDateTime, plural } from '../util.ts';
 import '../styles/browser.css';
+import { MediaThumb } from './MediaThumb.tsx';
 
 const PAGE = 50;
 
@@ -58,7 +59,7 @@ function EntryCard({ e }: { e: Entry }) {
         <div className="entry-media">
           {visual.map((m, i) => (
             <button key={m.url} onClick={() => setBox(i)}>
-              {m.kind === 'video' ? <video src={m.url} preload="metadata" /> : <img src={m.url} loading="lazy" alt="" />}
+              <MediaThumb media={m} />
             </button>
           ))}
         </div>

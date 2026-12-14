@@ -5,7 +5,8 @@ import type { Album } from '../../server/types.ts';
 import { useApi } from '../api.ts';
 import { Lightbox } from '../components/Lightbox.tsx';
 import { Empty, Spinner } from '../components/Spinner.tsx';
-import { fullDateTime, plural } from '../util.ts';
+import { fullDateTime, plural, thumb } from '../util.ts';
+import { MediaThumb } from '../components/MediaThumb.tsx';
 
 export default function Photos() {
   const { albumId } = useParams();
@@ -24,7 +25,7 @@ export default function Photos() {
         <div className="fb-photo-grid">
           {album.photos.map((p, i) => (
             <button key={p.media.url} onClick={() => setBox(i)} title={p.time ? fullDateTime(p.time) : ''}>
-              {p.media.kind === 'video' ? <video src={p.media.url} preload="metadata" /> : <img src={p.media.url} loading="lazy" alt="" />}
+              <MediaThumb media={p.media} />
             </button>
           ))}
         </div>
@@ -49,7 +50,7 @@ export default function Photos() {
         <div className="fb-album-grid">
           {albums.map((a) => (
             <Link key={a.id} to={`/facebook/photos/${a.id}`} className="fb-album">
-              <span className="fb-album-cover">{a.cover && <img src={a.cover} loading="lazy" alt="" />}</span>
+              <span className="fb-album-cover">{a.cover && <img src={thumb(a.cover)} loading="lazy" alt="" />}</span>
               <strong>{a.name}</strong>
               <small className="muted">{plural(a.count, 'item')}</small>
             </Link>
@@ -62,7 +63,7 @@ export default function Photos() {
           <div className="fb-photo-grid">
             {all.map((p, i) => (
               <button key={p.media.url + i} onClick={() => setBox(i)}>
-                <img src={p.media.url} loading="lazy" alt="" />
+                <MediaThumb media={p.media} />
               </button>
             ))}
           </div>

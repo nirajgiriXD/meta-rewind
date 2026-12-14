@@ -7,8 +7,9 @@ import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
 import { Empty, Spinner } from '../components/Spinner.tsx';
 import { FacebookMark, InstagramMark, MessengerMark } from '../components/Marks.tsx';
 import { useIsMe } from '../owner.tsx';
-import { plural, time, yearsAgo } from '../util.ts';
+import { plural, thumb, time, yearsAgo } from '../util.ts';
 import '../styles/pages.css';
+import { MediaThumb } from '../components/MediaThumb.tsx';
 
 const HIGHLIGHT: Memory['kind'][] = ['post', 'photo', 'ig-post', 'story'];
 const PEOPLE: Memory['kind'][] = ['friend', 'follower'];
@@ -147,7 +148,7 @@ function HighlightCard({ m }: { m: Memory }) {
     <Link to={m.link} className={`mem-card${pics.length ? '' : ' text-only'}`}>
       {!!pics.length && (
         <span className={`mem-pics n${pics.length}`}>
-          {pics.map((x) => (x.kind === 'video' ? <video key={x.url} src={x.url} preload="metadata" muted /> : <img key={x.url} src={x.url} loading="lazy" alt="" />))}
+          {pics.map((x) => <MediaThumb key={x.url} media={x} size={pics.length === 1 ? 640 : 320} />)}
           {extra > 0 && <span className="mem-pics-more">+{extra}</span>}
         </span>
       )}
@@ -180,7 +181,7 @@ function ChatRow({ m }: { m: Memory }) {
       </span>
       {!!m.media.length && (
         <span className="mem-chat-pics">
-          {m.media.slice(0, 3).map((x) => <img key={x.url} src={x.url} loading="lazy" alt="" />)}
+          {m.media.slice(0, 3).map((x) => <img key={x.url} src={thumb(x.url, 160)} loading="lazy" alt="" />)}
         </span>
       )}
     </Link>

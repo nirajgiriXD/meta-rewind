@@ -4,6 +4,7 @@ import type { Post } from '../../server/types.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { Lightbox } from '../components/Lightbox.tsx';
 import { fullDateTime, linkify } from '../util.ts';
+import { MediaThumb } from '../components/MediaThumb.tsx';
 
 export function PostCard({ post, name, avatar }: { post: Post; name: string; avatar?: string }) {
   const [box, setBox] = useState<number | null>(null);
@@ -31,7 +32,7 @@ export function PostCard({ post, name, avatar }: { post: Post; name: string; ava
         <div className={`fb-post-media n${shown.length}`}>
           {shown.map((m, i) => (
             <button key={m.url} onClick={() => setBox(i)}>
-              {m.kind === 'video' ? <video src={m.url} preload="metadata" /> : <img src={m.url} loading="lazy" alt="" />}
+              <MediaThumb media={m} size={shown.length === 1 ? 640 : 320} />
               {i === shown.length - 1 && extra > 0 && <span className="fb-more">+{extra}</span>}
             </button>
           ))}

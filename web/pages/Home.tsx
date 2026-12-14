@@ -5,7 +5,7 @@ import type { Memory } from '../../server/types.ts';
 import { useApi } from '../api.ts';
 import { useOverview } from '../owner.tsx';
 import { FacebookMark, InstagramMark, MessengerMark } from '../components/Marks.tsx';
-import { plural, yearsAgo } from '../util.ts';
+import { plural, thumb, yearsAgo } from '../util.ts';
 import '../styles/home.css';
 
 export default function Home() {
@@ -95,7 +95,7 @@ export default function Home() {
               const ms = memories.filter((m) => m.year === y);
               const pic = ms.flatMap((m) => m.media).find((m) => m.kind === 'image');
               return (
-                <Link key={y} to={`/memories#y${y}`} className="mem-tile" style={pic ? { backgroundImage: `url("${pic.url}")` } : undefined}>
+                <Link key={y} to={`/memories#y${y}`} className="mem-tile" style={pic ? { backgroundImage: `url("${thumb(pic.url, 640)}")` } : undefined}>
                   <span className="mem-tile-year">{yearsAgo(y)}</span>
                   <span className="mem-tile-sub">{plural(ms.length, 'memory').replace('memorys', 'memories')}</span>
                 </Link>

@@ -6,6 +6,7 @@ import { useIsMe } from '../owner.tsx';
 import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
 import { fullDate, fullDateTime, plural, shortWhen } from '../util.ts';
 import { ChatGalleryContext } from './ChatGallery.tsx';
+import { MediaThumb } from '../components/MediaThumb.tsx';
 
 export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; onJump: (i: number) => void; onClose: () => void }) {
   const isMe = useIsMe();
@@ -47,7 +48,7 @@ export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; o
           <div className="info-media">
             {pics.slice(0, 300).map((m, i) => (
               <button key={m.media.url + i} onClick={() => openGallery?.(m.media.url)} title={fullDateTime(m.time)}>
-                {m.media.kind === 'video' ? <video src={m.media.url} preload="metadata" muted /> : <img src={m.media.url} loading="lazy" alt="" />}
+                <MediaThumb media={m.media} />
               </button>
             ))}
             {!pics.length && <p className="muted">No photos or videos.</p>}

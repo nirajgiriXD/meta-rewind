@@ -6,6 +6,7 @@ import { useApi } from '../api.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { Empty, Spinner } from '../components/Spinner.tsx';
 import { fullDate, monthYear, relativeAgo } from '../util.ts';
+import { MediaThumb } from '../components/MediaThumb.tsx';
 
 function PostModal({ post, posts, profile }: { post: Post; posts: Post[]; profile: Profile }) {
   const nav = useNavigate();
@@ -94,7 +95,7 @@ export default function IgProfile() {
           {[...months].reverse().map(([label, list]) => (
             <Link key={label} to={`/instagram/stories/${list[0].id}`} className="ig-hl">
               <span className="ig-hl-ring">
-                {list[0].media.kind === 'video' ? <video src={list[0].media.url} preload="metadata" muted /> : <img src={list[0].media.url} alt="" />}
+                <MediaThumb media={list[0].media} size={160} />
               </span>
               <small>{label}</small>
             </Link>
@@ -111,7 +112,7 @@ export default function IgProfile() {
         <div className="ig-grid">
           {posts.map((post) => (
             <Link key={post.id} to={`/instagram/p/${post.id}`} className="ig-tile">
-              {post.media[0].kind === 'video' ? <video src={post.media[0].url} preload="metadata" muted /> : <img src={post.media[0].url} loading="lazy" alt="" />}
+              <MediaThumb media={post.media[0]} size={640} />
               {post.media.length > 1 && <Copy size={18} className="ig-tile-multi" />}
               {post.media[0].kind === 'video' && <Film size={18} className="ig-tile-multi" />}
             </Link>
@@ -122,7 +123,7 @@ export default function IgProfile() {
         <div className="ig-grid tall">
           {[...stories].reverse().map((s) => (
             <Link key={s.id} to={`/instagram/stories/${s.id}`} className="ig-tile">
-              {s.media.kind === 'video' ? <video src={s.media.url} preload="metadata" muted /> : <img src={s.media.url} loading="lazy" alt="" />}
+              <MediaThumb media={s.media} />
               <span className="ig-tile-date">{s.time ? fullDate(s.time) : ''}</span>
             </Link>
           ))}

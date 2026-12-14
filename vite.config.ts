@@ -10,6 +10,6 @@ export default defineConfig({
   server: {
     port: 5173,
     // Trailing slashes matter: '/api' alone would also catch the source file /api.ts.
-    proxy: { '/api/': API, '/media/': API },
+    proxy: { '/api/': API, '/media/': API, '/thumb/': API },
   },
 });

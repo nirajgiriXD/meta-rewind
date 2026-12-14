@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { ChevronLeft, ChevronRight, Download, MessageCircle, X } from 'lucide-react';
 import type { MediaRef } from '../../server/types.ts';
+import { MediaThumb } from './MediaThumb.tsx';
 
 export interface LightboxItem {
   media: MediaRef;
@@ -82,7 +83,7 @@ export function Lightbox({ items, index, onIndex, onClose, onShowInChat }: Props
             const i = from + k;
             return (
               <button key={`${it.media.url}:${i}`} ref={i === index ? activeThumb : undefined} className={i === index ? 'on' : ''} onClick={() => onIndex(i)} title={it.caption}>
-                {it.media.kind === 'video' ? <video src={it.media.url} preload="metadata" muted /> : <img src={it.media.url} alt="" loading="lazy" decoding="async" />}
+                <MediaThumb media={it.media} size={160} lazy={false} />
               </button>
             );
           })}

@@ -7,6 +7,7 @@ import { MessengerMark } from '../components/Marks.tsx';
 import { Spinner } from '../components/Spinner.tsx';
 import { fullDate, yearsAgo } from '../util.ts';
 import { PostCard } from './PostCard.tsx';
+import { MediaThumb } from '../components/MediaThumb.tsx';
 
 /** The home feed: your own posts, newest first, with memories on top. */
 export default function Feed() {
@@ -35,7 +36,7 @@ export default function Feed() {
                 <span className="fb-memory-year">{yearsAgo(m.year)}</span>
                 <strong>{m.title}</strong>
                 {m.text && <span className="muted">{m.text.slice(0, 120)}</span>}
-                {!!m.media.length && <span className="fb-memory-pics">{m.media.slice(0, 3).map((x) => <img key={x.url} src={x.url} alt="" />)}</span>}
+                {!!m.media.length && <span className="fb-memory-pics">{m.media.slice(0, 3).map((x) => <MediaThumb key={x.url} media={x} />)}</span>}
               </Link>
             ))}
           </div>

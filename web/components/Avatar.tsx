@@ -1,13 +1,13 @@
 import { useContext } from 'react';
 import { OverviewContext } from '../owner.tsx';
-import { colorFor, initials } from '../util.ts';
+import { colorFor, initials, thumb } from '../util.ts';
 
 /** A person's picture. Meta's exports only include your own, so everyone else gets coloured initials. */
 export function Avatar({ name, src, size = 40, ring }: { name: string; src?: string; size?: number; ring?: 'story' | 'seen' }) {
   const owner = useContext(OverviewContext)?.owner;
   if (!src && owner?.avatar && owner.names.some((n) => n.toLowerCase() === name.toLowerCase())) src = owner.avatar;
   const inner = src ? (
-    <img className="avatar" src={src} alt={name} style={{ width: size, height: size }} />
+    <img className="avatar" src={thumb(src, size > 120 ? 640 : size > 60 ? 320 : 160)} alt={name} style={{ width: size, height: size }} />
   ) : (
     <span className="avatar avatar-initials" style={{ width: size, height: size, background: colorFor(name), fontSize: size * 0.38 }} aria-label={name}>
       {initials(name)}

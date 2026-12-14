@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import express, { type Request, type Response } from 'express';
 import { Store } from './store.ts';
+import { canThumb, THUMB_SIZES, thumbFor } from './thumbs.ts';
 import type { ChatApp, MessagePage, ThreadFilter, ThreadPage, ThreadSummary } from './types.ts';
 
 const PORT = Number(process.env.PORT ?? 5179);
@@ -117,13 +118,31 @@ api.use((err: Error, _req: Request, res: Response, _next: unknown) => {
 app.use('/api', api);
 
 // ---- media files from inside the exports. Only files under a known export are served.
-app.use('/media', (req, res) => {
-  const parts = req.path.split('/').filter(Boolean).map((p) => decodeURIComponent(p));
+function mediaFile(urlPath: string): string | null {
+  const parts = urlPath.split('/').filter(Boolean).map((p) => decodeURIComponent(p));
   const src = store.sources.find((s) => s.id === parts[0]);
-  if (!src) return void res.status(404).end();
+  if (!src) return null;
   const file = path.resolve(src.root, ...parts.slice(1));
-  if (!file.startsWith(src.root + path.sep) || !fs.existsSync(file)) return void res.status(404).end();
+  return file.startsWith(src.root + path.sep) && fs.existsSync(file) ? file : null;
+}
+
+app.use('/media', (req, res) => {
+  const file = mediaFile(req.path);
+  if (!file) return void res.status(404).end();
   res.sendFile(file, { maxAge: '7d' });
+});
+
+// Same files, made small: /thumb/<export>/<path>?w=160|320|640
+app.use('/thumb', async (req, res) => {
+  const file = mediaFile(req.path);
+  if (!file || !canThumb(file)) return void res.status(404).end();
+  const asked = Number(req.query.w);
+  const w = THUMB_SIZES.find((s) => s >= asked) ?? 320;
+  try {
+    res.sendFile(await thumbFor(file, w), { maxAge: '30d', dotfiles: 'allow' });
+  } catch {
+    res.status(415).end();
+  }
 });
 
 if (serveWeb) {

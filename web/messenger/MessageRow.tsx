@@ -4,7 +4,7 @@ import { FileText, Maximize2, Phone, PhoneMissed, Video } from 'lucide-react';
 import type { Message } from '../../server/types.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { Lightbox } from '../components/Lightbox.tsx';
-import { fullDateTime, isOnlyEmoji, linkify, separatorWhen } from '../util.ts';
+import { fullDateTime, isOnlyEmoji, linkify, separatorWhen, thumb } from '../util.ts';
 
 export type Variant = 'messenger' | 'instagram';
 
@@ -119,7 +119,7 @@ function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight }: Props) {
             <div className={`media-grid n${Math.min(images.length, 3)}`}>
               {images.map((m, i) => (
                 <button key={m.url} className="media-cell" onClick={() => (openGallery ? openGallery(m.url) : setLightbox(i))}>
-                  <img src={m.url} loading="lazy" alt="" />
+                  <img src={m.kind === 'gif' ? m.url : thumb(m.url, images.length === 1 ? 640 : 320)} loading="lazy" decoding="async" alt="" />
                 </button>
               ))}
             </div>
