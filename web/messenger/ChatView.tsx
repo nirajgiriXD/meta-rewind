@@ -9,11 +9,15 @@ import { Spinner } from '../components/Spinner.tsx';
 import { fullDate, plural } from '../util.ts';
 import { MessageRow, type Variant } from './MessageRow.tsx';
 
-// Messages are fetched in chunks. Only the chunks near what is on screen stay in memory;
-// chunks further than KEEP_CHUNKS away are dropped and fetched again if you scroll back.
-// (The list itself only keeps the rows on screen in the page; react-virtuoso handles that.)
-const CHUNK = 200;
-const KEEP_CHUNKS = 2;
+// Loading works like Messenger itself: a chat opens with only its newest PAGE messages, and
+// older ones are fetched when you reach the top (newer ones when you reach the bottom after
+// a jump). So the scrollbar only covers what is loaded. At most MAX_KEPT messages are kept;
+// past that, the end you scrolled away from is dropped. The list also only puts the rows on
+// screen into the page (react-virtuoso).
+const PAGE = 60;
+const MAX_KEPT = 300;
+// react-virtuoso needs a large, positive firstItemIndex that goes down as items are added on top.
+const BASE = 1_000_000;
 
 export interface ChatViewHandle {
   jumpTo: (index: number) => void;
@@ -28,82 +32,132 @@ interface Props {
   register: (h: ChatViewHandle) => void;
 }
 
+/** The loaded slice of the chat: messages first .. first + items.length - 1. */
+interface Window {
+  first: number;
+  items: Message[];
+  epoch: number; // changes when we jump somewhere new and start a fresh slice
+  open: { index: number; align: 'start' | 'center' | 'end' }; // where the list opens, inside items
+}
+
+interface ListContext {
+  thread: ThreadSummary;
+  others: string[];
+  hasOlder: boolean;
+  hasNewer: boolean;
+}
+
+function ListHeader({ context }: { context?: ListContext }) {
+  if (!context) return null;
+  if (context.hasOlder) return <div className="chat-loading-more"><Spinner /></div>;
+  const { thread, others } = context;
+  return (
+    <div className="chat-intro">
+      {thread.photo ? <Avatar name={thread.title} src={thread.photo} size={64} /> : thread.isGroup ? <GroupAvatar names={others} size={64} /> : <Avatar name={thread.title} size={64} />}
+      <strong>{thread.title}</strong>
+      <small>The start of your conversation{thread.firstTime ? ` · ${fullDate(thread.firstTime)}` : ''}</small>
+    </div>
+  );
+}
+
+function ListFooter({ context }: { context?: ListContext }) {
+  return context?.hasNewer ? <div className="chat-loading-more"><Spinner /></div> : <div style={{ height: 16 }} />;
+}
+
+const LIST_COMPONENTS = { Header: ListHeader, Footer: ListFooter };
+
+async function fetchMessages(threadId: string, start: number, end: number): Promise<Message[]> {
+  if (end <= start) return [];
+  const r = await fetch(`/api/threads/${threadId}/messages?start=${start}&limit=${end - start}`);
+  return ((await r.json()) as MessagePage).messages;
+}
+
 export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, register }: Props) {
   const isMe = useIsMe();
   const total = thread.messageCount;
-  const [chunks, setChunks] = useState<Map<number, Message[]>>(new Map());
-  const [ready, setReady] = useState(false);
+  const [win, setWin] = useState<Window | null>(null);
   const [highlight, setHighlight] = useState<number | null>(initialIndex ?? null);
   const [dateOpen, setDateOpen] = useState(false);
-  const pending = useRef(new Set<number>());
-  const virtuoso = useRef<VirtuosoHandle>(null);
-  const centerChunk = useRef(0);
-  const visibleEnd = useRef(0);
   const [atBottom, setAtBottom] = useState(true);
-  const startIndex = Math.max(0, Math.min(initialIndex ?? total - 1, total - 1));
+  const virtuoso = useRef<VirtuosoHandle>(null);
+  const winRef = useRef<Window | null>(null);
+  winRef.current = win;
+  const busy = useRef({ older: false, newer: false });
 
-  const load = useCallback(
-    (chunk: number) => {
-      if (chunk < 0 || chunk * CHUNK >= total || pending.current.has(chunk)) return Promise.resolve();
-      pending.current.add(chunk);
-      // Plain fetch, not the shared cache: chunks must be free to leave memory.
-      return fetch(`/api/threads/${thread.id}/messages?start=${chunk * CHUNK}&limit=${CHUNK}`)
-        .then((r) => r.json() as Promise<MessagePage>)
-        .then((p) => {
-          if (Math.abs(chunk - centerChunk.current) > KEEP_CHUNKS) {
-            pending.current.delete(chunk); // arrived after the user had already moved far away
-            return;
-          }
-          setChunks((prev) => new Map(prev).set(chunk, p.messages));
-        })
-        .catch(() => pending.current.delete(chunk));
+  /** Start a fresh slice around one message (or at the newest message). */
+  const openAt = useCallback(
+    async (index: number, align: 'center' | 'end') => {
+      const start = align === 'end' ? Math.max(0, total - PAGE) : Math.max(0, index - PAGE / 2);
+      const end = align === 'end' ? total : Math.min(total, index + PAGE / 2);
+      const items = await fetchMessages(thread.id, start, end);
+      busy.current = { older: false, newer: false };
+      setWin((w) => ({ first: start, items, epoch: (w?.epoch ?? 0) + 1, open: { index: Math.max(0, index - start), align } }));
     },
     [thread.id, total],
   );
 
-  /** Drop chunks far from the one on screen. */
-  const evict = useCallback((center: number) => {
-    centerChunk.current = center;
-    setChunks((prev) => {
-      const far = [...prev.keys()].filter((c) => Math.abs(c - center) > KEEP_CHUNKS);
-      if (!far.length) return prev;
-      const next = new Map(prev);
-      for (const c of far) {
-        next.delete(c);
-        pending.current.delete(c);
-      }
-      return next;
-    });
-  }, []);
-
-  // Load the messages around the starting point before showing the list, so it opens in place.
   useEffect(() => {
-    const c = Math.floor(startIndex / CHUNK);
-    centerChunk.current = c;
-    Promise.all([load(c), load(c - 1), load(c + 1)]).then(() => setReady(true));
-  }, [load, startIndex]);
+    if (!total) return;
+    if (initialIndex !== undefined) openAt(Math.min(Math.max(0, initialIndex), total - 1), 'center');
+    else openAt(total - 1, 'end');
+  }, [openAt, initialIndex, total]);
+
+  const loadOlder = useCallback(async () => {
+    const w = winRef.current;
+    if (!w || w.first === 0 || busy.current.older) return;
+    busy.current.older = true;
+    const older = await fetchMessages(thread.id, Math.max(0, w.first - PAGE), w.first);
+    setWin((cur) => {
+      if (!cur || cur.epoch !== w.epoch || cur.first !== w.first) return cur;
+      let items = [...older, ...cur.items];
+      if (items.length > MAX_KEPT) items = items.slice(0, MAX_KEPT); // drop the far (newest) end
+      return { ...cur, first: cur.first - older.length, items };
+    });
+    busy.current.older = false;
+  }, [thread.id]);
+
+  const loadNewer = useCallback(async () => {
+    const w = winRef.current;
+    if (!w || w.first + w.items.length >= total || busy.current.newer) return;
+    busy.current.newer = true;
+    const from = w.first + w.items.length;
+    const newer = await fetchMessages(thread.id, from, Math.min(total, from + PAGE));
+    setWin((cur) => {
+      if (!cur || cur.epoch !== w.epoch || cur.first + cur.items.length !== from) return cur;
+      let items = [...cur.items, ...newer];
+      let first = cur.first;
+      if (items.length > MAX_KEPT) {
+        const drop = items.length - MAX_KEPT; // drop the far (oldest) end
+        items = items.slice(drop);
+        first += drop;
+      }
+      return { ...cur, first, items };
+    });
+    busy.current.newer = false;
+  }, [thread.id, total]);
 
   const jumpTo = useCallback(
     (index: number) => {
-      const c = Math.floor(index / CHUNK);
-      evict(c);
-      Promise.all([load(c), load(c - 1), load(c + 1)]).then(() => {
-        virtuoso.current?.scrollToIndex({ index, align: 'center', behavior: 'auto' });
-        setHighlight(index);
-      });
+      const w = winRef.current;
+      setHighlight(index);
+      if (w && index >= w.first && index < w.first + w.items.length) {
+        virtuoso.current?.scrollToIndex({ index: index - w.first, align: 'center', behavior: 'auto' });
+      } else {
+        openAt(index, 'center');
+      }
     },
-    [load, evict],
+    [openAt],
   );
 
   const scrollToLatest = useCallback(() => {
-    const last = total - 1;
-    const c = Math.floor(last / CHUNK);
-    const near = last - visibleEnd.current < 60;
-    if (!near) evict(c);
-    Promise.all([load(c), load(c - 1)]).then(() =>
-      virtuoso.current?.scrollToIndex({ index: last, align: 'end', behavior: near ? 'smooth' : 'auto' }),
-    );
-  }, [total, load, evict]);
+    const w = winRef.current;
+    if (w && w.first + w.items.length >= total) {
+      const far = w.items.length > 120;
+      virtuoso.current?.scrollToIndex({ index: w.items.length - 1, align: 'end', behavior: far ? 'auto' : 'smooth' });
+    } else {
+      openAt(total - 1, 'end');
+    }
+  }, [total, openAt]);
 
   useEffect(() => {
     register({ jumpTo });
@@ -115,7 +169,6 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
     return () => clearTimeout(t);
   }, [highlight]);
 
-  const at = (i: number) => chunks.get(Math.floor(i / CHUNK))?.[i % CHUNK];
   const others = thread.participants.filter((p) => !isMe(p));
   const sourceText =
     thread.sources.length > 1 ? 'Facebook + encrypted chats' : thread.sources[0] === 'e2ee' ? 'Encrypted chat' : thread.sources[0] === 'instagram' ? 'Instagram' : 'Facebook';
@@ -165,56 +218,40 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
             <strong>{thread.title}</strong>
             <p>This chat has no messages in your export.</p>
           </div>
-        ) : !ready ? (
+        ) : !win ? (
           <Spinner />
         ) : (
           <Virtuoso
-            key={thread.id}
+            key={`${thread.id}:${win.epoch}`}
             ref={virtuoso}
-            totalCount={total}
-            initialTopMostItemIndex={{ index: startIndex, align: initialIndex !== undefined ? 'center' : 'end' }}
-            increaseViewportBy={{ top: 1200, bottom: 600 }}
+            data={win.items}
+            firstItemIndex={BASE + win.first}
+            initialTopMostItemIndex={{ index: win.open.index, align: win.open.align }}
+            context={{ thread, others, hasOlder: win.first > 0, hasNewer: win.first + win.items.length < total }}
+            components={LIST_COMPONENTS}
+            increaseViewportBy={{ top: 600, bottom: 300 }}
+            startReached={loadOlder}
+            endReached={loadNewer}
             atBottomThreshold={160}
             atBottomStateChange={setAtBottom}
-            rangeChanged={({ startIndex: s, endIndex: e }) => {
-              visibleEnd.current = e;
-              const c = Math.floor(((s + e) / 2) / CHUNK);
-              if (c !== centerChunk.current) evict(c);
-              load(Math.floor(s / CHUNK));
-              load(Math.floor(e / CHUNK));
-              // Fetch the next chunk a little before reaching it, in either direction.
-              if (s % CHUNK < 60) load(Math.floor(s / CHUNK) - 1);
-              if (e % CHUNK > CHUNK - 60) load(Math.floor(e / CHUNK) + 1);
-            }}
-            computeItemKey={(i) => at(i)?.id ?? `p${i}`}
-            itemContent={(i) => {
-              const msg = at(i);
-              if (!msg) return <div className="row-placeholder" />;
+            computeItemKey={(_, msg) => msg.id}
+            itemContent={(i, msg) => {
+              const rel = i - BASE - win.first;
               return (
                 <MessageRow
                   msg={msg}
-                  prev={at(i - 1)}
-                  next={at(i + 1)}
+                  prev={win.items[rel - 1]}
+                  next={win.items[rel + 1]}
                   mine={isMe(msg.sender)}
                   isGroup={thread.isGroup}
-                  highlight={highlight === i}
+                  highlight={highlight === i - BASE}
                   variant={variant}
                 />
               );
             }}
-            components={{
-              Header: () => (
-                <div className="chat-intro">
-                  {thread.photo ? <Avatar name={thread.title} src={thread.photo} size={64} /> : thread.isGroup ? <GroupAvatar names={others} size={64} /> : <Avatar name={thread.title} size={64} />}
-                  <strong>{thread.title}</strong>
-                  <small>The start of your conversation{thread.firstTime ? ` · ${fullDate(thread.firstTime)}` : ''}</small>
-                </div>
-              ),
-              Footer: () => <div style={{ height: 16 }} />,
-            }}
           />
         )}
-        {ready && !!total && !atBottom && (
+        {win && !!total && (!atBottom || win.first + win.items.length < total) && (
           <button className="to-latest" onClick={scrollToLatest} title="Go to the latest message" aria-label="Go to the latest message">
             <ArrowDown size={20} />
           </button>
