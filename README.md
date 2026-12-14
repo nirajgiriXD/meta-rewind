@@ -68,6 +68,24 @@ If you add or replace folders in `data/`, restart the app.
 - Meta's HTML pages print times without a time zone. The app works out each export's zone from the page header, so messages from all three downloads line up in the right order.
 - `web/` is the React app. Every page address opens it, and it picks the page itself. Long chats are loaded in pieces as you scroll, so even chats with tens of thousands of messages stay fast.
 
+## Chat with an AI copy
+
+Open any chat and press **Chat with an AI copy** (or the ✨ button at the top). You write, and an AI answers the way the other person (or people, in a group) texted you.
+
+- First, plain code reads the whole chat and measures how each person texts: message length, how many messages in a row, emoji, how they laugh, favourite words, which script they write in.
+- **Read the chat** lets the AI read samples of each person once and write short notes about them. The notes are saved in `data/.cache/sim/`, so this runs once per chat.
+- For every message you send, the app finds the moments in your real chat that look most like it, and shows the AI how that person really answered.
+
+It needs an AI model running on your own computer. Your chats are never sent anywhere else.
+
+1. Install [LM Studio](https://lmstudio.ai) or [Ollama](https://ollama.com), and download a chat model.
+2. Start its server: in LM Studio, **Developer > Start Server**; for Ollama, `ollama serve`.
+3. Open the AI chat. The app finds the server by itself.
+
+To choose a server or model, copy `.env.example` to `.env.local` and change it, then restart the app.
+
+The simulated messages are kept in your browser only. They are never added to your export.
+
 ## Tests
 
 ```bash

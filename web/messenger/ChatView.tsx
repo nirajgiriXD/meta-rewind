@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowUp, CalendarSearch, Info, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, CalendarSearch, Info, Search, Sparkles, X } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
 import { get } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
@@ -32,6 +32,8 @@ interface Props {
   /** Where the back arrow goes. The arrow shows only on small screens. */
   backTo?: string;
   onToggleSearch: () => void;
+  /** Opens the AI chat simulator for this chat. */
+  onSimulate?: () => void;
   register: (h: ChatViewHandle) => void;
 }
 
@@ -75,7 +77,7 @@ async function fetchMessages(threadId: string, start: number, end: number): Prom
   return ((await r.json()) as MessagePage).messages;
 }
 
-export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, register, backTo }: Props) {
+export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, register, backTo, onSimulate }: Props) {
   const isMe = useIsMe();
   const total = thread.messageCount;
   const [win, setWin] = useState<Window | null>(null);
@@ -234,6 +236,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
               </span>
             )}
           </span>
+          {onSimulate && <button title="Chat with an AI copy of this chat" onClick={onSimulate}><Sparkles size={20} /></button>}
           <button title="Search in conversation" onClick={onToggleSearch}><Search size={20} /></button>
           <button title="Chat info" onClick={onToggleInfo}><Info size={20} /></button>
         </div>
@@ -297,7 +300,10 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
         )}
       </div>
       <footer className="chat-compose">
-        <div className="compose-fake">This is a memory. You can read it, but not reply.</div>
+        <div className="compose-fake">
+          This is a memory. You can read it, but not reply.
+          {onSimulate && <button className="compose-sim" onClick={onSimulate}><Sparkles size={14} /> Chat with an AI copy</button>}
+        </div>
       </footer>
     </section>
   );

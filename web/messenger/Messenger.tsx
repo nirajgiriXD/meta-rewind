@@ -7,6 +7,8 @@ import { MessengerMark } from '../components/Marks.tsx';
 import { ChatList } from './ChatList.tsx';
 import { ChatView, type ChatViewHandle } from './ChatView.tsx';
 import { ChatInfo, ChatSearch } from './ChatInfo.tsx';
+import { SimChat } from './SimChat.tsx';
+import { SimConfirm } from './SimConfirm.tsx';
 import { ChatGalleryContext, useChatGallery } from './ChatGallery.tsx';
 import type { Variant } from './MessageRow.tsx';
 import '../styles/chat.css';
@@ -14,7 +16,17 @@ import '../styles/chat.css';
 /** Three-pane chat app. Used as Messenger, and inside Instagram as Direct. */
 export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: string; title: React.ReactNode; variant: Variant }) {
   const { threadId } = useParams();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
+  // ?simulate: the AI chat simulator replaces the real chat (server/sim).
+  const simulate = params.has('simulate');
+  const setSimulate = (on: boolean) =>
+    setParams((p) => {
+      const next = new URLSearchParams(p);
+      if (on) next.set('simulate', '');
+      else next.delete('simulate');
+      next.delete('at');
+      return next;
+    });
   // Only the open chat is fetched here; the list on the left loads itself page by page.
   // With no chat in the address, open the most recent one.
   const { data: newest, error: newestError } = useApi<ThreadPage>(threadId ? null : `/api/threads?app=${app}&limit=1`);
@@ -22,6 +34,8 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
   const { data: active, error: activeError } = useApi<ThreadSummary>(activeId ? `/api/threads/${activeId}` : null);
   const error = newestError ?? activeError;
   const [panel, setPanel] = useState<'info' | 'search' | null>(null);
+  const [askSim, setAskSim] = useState(false);
+  const cancelSim = useCallback(() => setAskSim(false), []);
   const handle = useRef<ChatViewHandle | null>(null);
   const register = useCallback((h: ChatViewHandle) => {
     handle.current = h;
@@ -39,6 +53,8 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
       <ChatList app={app} activeId={activeId} base={base} title={title} />
       {waiting ? (
         <section className="chat"><Spinner label="Opening chat…" /></section>
+      ) : active && simulate ? (
+        <SimChat key={active.id} thread={active} variant={variant} onExit={() => setSimulate(false)} />
       ) : active ? (
         <ChatView
           key={`${active.id}:${at ?? ''}`}
@@ -49,6 +65,7 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
           register={register}
           onToggleInfo={() => setPanel((p) => (p === 'info' ? null : 'info'))}
           onToggleSearch={() => setPanel((p) => (p === 'search' ? null : 'search'))}
+          onSimulate={() => setAskSim(true)}
         />
       ) : (
         <section className="chat chat-none">
@@ -56,8 +73,19 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
           {threadId && <Link to={base}>Back to chats</Link>}
         </section>
       )}
-      {active && panel === 'info' && <ChatInfo key={active.id} thread={active} onJump={jump} onClose={() => setPanel(null)} />}
-      {active && panel === 'search' && <ChatSearch key={active.id} thread={active} onJump={jump} onClose={() => setPanel(null)} />}
+      {active && !simulate && panel === 'info' && <ChatInfo key={active.id} thread={active} onJump={jump} onClose={() => setPanel(null)} />}
+      {active && !simulate && panel === 'search' && <ChatSearch key={active.id} thread={active} onJump={jump} onClose={() => setPanel(null)} />}
+      {active && askSim && !simulate && (
+        <SimConfirm
+          thread={active}
+          onCancel={cancelSim}
+          onConfirm={() => {
+            setAskSim(false);
+            setPanel(null);
+            setSimulate(true);
+          }}
+        />
+      )}
       {gallery.element}
     </div>
     </ChatGalleryContext.Provider>

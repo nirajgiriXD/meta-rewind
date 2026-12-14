@@ -1,0 +1,164 @@
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { fixtureData } from './helpers.ts';
+import type { Message } from '../server/types.ts';
+
+process.env.TZ = 'UTC';
+process.env.META_REWIND_DATA = fixtureData();
+const { Store } = await import('../server/store.ts');
+const { exchangesOf, measure, similar, toTurns } = await import('../server/sim/persona.ts');
+const { parseReply, profile, reply } = await import('../server/sim/simulator.ts');
+const { streamChat } = await import('../server/sim/llm.ts');
+
+const MIN = 60_000;
+let n = 0;
+const msg = (sender: string, text: string, minute: number): Message => ({
+  id: String(++n),
+  sender,
+  time: Date.UTC(2026, 0, 1) + minute * MIN,
+  text,
+  media: [],
+  reactions: [],
+  kind: 'text',
+  source: 'facebook',
+});
+
+// A small made-up chat: Bo answers in short, lowercase bursts and laughs "hahaha".
+const chat: Message[] = [
+  msg('Me', 'are you coming to the football match today?', 0),
+  msg('Bo', 'ya ya', 2),
+  msg('Bo', 'hahaha obviously', 2),
+  msg('Me', 'what time is dinner', 300),
+  msg('Bo', 'around 8 i think', 305),
+  msg('Me', 'did you finish the football homework', 2000),
+  msg('Bo', 'nope hahaha', 2003),
+  msg('Bo', 'tomorrow 😂', 2003),
+  msg('Me', 'call me', 9000),
+  { ...msg('Bo', '', 9001), kind: 'call', text: undefined },
+];
+
+test('groups messages sent in a row into turns', () => {
+  const turns = toTurns(chat);
+  assert.deepEqual(turns.map((t) => `${t.sender}:${t.texts.length}`), ['Me:1', 'Bo:2', 'Me:1', 'Bo:1', 'Me:1', 'Bo:2', 'Me:1']);
+});
+
+test('finds each time a person answered, with what came before', () => {
+  const ex = exchangesOf(toTurns(chat), 'Bo');
+  assert.equal(ex.length, 3);
+  assert.deepEqual(ex[0].reply.texts, ['ya ya', 'hahaha obviously']);
+  assert.equal(ex[0].before.at(-1)?.texts[0], 'are you coming to the football match today?');
+});
+
+test('measures how a person texts', () => {
+  const turns = toTurns(chat);
+  const bo = measure('Bo', chat, turns, 9);
+  assert.equal(bo.messages, 5);
+  assert.equal(bo.burst, 1.7);
+  assert.ok(bo.laughs.includes('hahaha'));
+  assert.equal(bo.lowercaseShare, 1);
+  assert.equal(bo.scripts.latin, 1);
+  assert.equal(bo.samples.length, 5);
+});
+
+test('finds the past moments that look most like a new message', () => {
+  const ex = exchangesOf(toTurns(chat), 'Bo');
+  const best = similar(ex, 'football tonight?', 2);
+  assert.equal(best.length, 2);
+  assert.ok(best.every((e) => e.before.some((t) => t.texts.join(' ').includes('football'))));
+  // Nothing in common: the most recent exchanges are used instead.
+  assert.equal(similar(ex, 'zzz', 1)[0], ex[2]);
+});
+
+test('splits a reply into messages and works out who said what', () => {
+  const one = parseReply('"oi"\n\nk xa?', ['Bo Lee'], false, 1000);
+  assert.deepEqual(one.map((m) => [m.sender, m.text]), [['Bo Lee', 'oi'], ['Bo Lee', 'k xa?']]);
+  // Groups: names (or first names) pick the sender; lines for anyone else are dropped.
+  const group = parseReply('Bo: hi\nAva Stone: hello\nMe: not allowed\nsame person again', ['Bo Lee', 'Ava Stone'], true, 1000);
+  assert.deepEqual(group.map((m) => [m.sender, m.text]), [['Bo Lee', 'hi'], ['Ava Stone', 'hello'], ['Ava Stone', 'same person again']]);
+});
+
+// ---------------------------------------------------------------- with the sample exports
+
+let store: InstanceType<typeof Store>;
+before(() => {
+  store = new Store();
+  store.load();
+});
+
+const someChat = () => {
+  const t = store.threadList('messenger').find((s) => !s.isGroup && s.messageCount > 2);
+  assert.ok(t, 'a one-to-one chat exists');
+  return t;
+};
+
+test('profiles a chat from the sample export', () => {
+  const t = someChat();
+  const p = profile(store, t.id)!;
+  assert.equal(p.owner, 'Sam Owner');
+  assert.ok(p.people.length >= 1);
+  assert.ok(!p.people.some((x) => x.name === 'Sam Owner'), 'you are never simulated');
+  assert.deepEqual(p.notes, {});
+  assert.equal(p.notesFresh, false);
+});
+
+async function collect<T>(gen: AsyncGenerator<T>): Promise<T[]> {
+  const out: T[] = [];
+  for await (const x of gen) out.push(x);
+  return out;
+}
+
+test('echo mode answers with a real reply, without any AI', async () => {
+  process.env.LLM_PROVIDER = 'echo';
+  const t = someChat();
+  const events = await collect(reply(store, t.id, { transcript: [{ sender: 'Sam Owner', text: 'hello', time: 1 }] }));
+  const done = events.at(-1);
+  assert.equal(done?.type, 'done');
+  assert.ok(done?.type === 'done' && done.messages!.length >= 1);
+  assert.ok(done?.type === 'done' && done.messages!.every((m) => m.sender !== 'Sam Owner'));
+  delete process.env.LLM_PROVIDER;
+});
+
+// ---------------------------------------------------------------- a stand-in AI server
+
+let server: http.Server;
+let lastBody: { messages: { role: string; content: string }[]; max_tokens?: number } | null = null;
+before(async () => {
+  server = http.createServer((req, res) => {
+    if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'nomic-embed' }, { id: 'tiny-chat' }] }));
+    let body = '';
+    req.on('data', (c) => (body += c));
+    req.on('end', () => {
+      lastBody = JSON.parse(body);
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      // A reasoning model: its thinking arrives split across chunks and must not show.
+      for (const piece of ['<thi', 'nk>secret plan</th', 'ink>ya', ' ya\nha', 'haha']) {
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
+      }
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+});
+after(() => server.close());
+
+test('streams an answer from a local server and drops the thinking', async () => {
+  process.env.LLM_PROVIDER = 'local';
+  process.env.LLM_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  const text = (await collect(streamChat({ system: 'be Bo', messages: [{ role: 'user', content: 'hi' }] }))).join('');
+  assert.equal(text, 'ya ya\nhahaha');
+  assert.equal(lastBody?.messages[0].content, 'be Bo');
+  assert.equal(lastBody?.max_tokens, undefined, 'no output budget is sent');
+
+  const t = someChat();
+  const events = await collect(reply(store, t.id, { transcript: [{ sender: 'Sam Owner', text: 'coming?', time: 1 }] }));
+  const done = events.at(-1);
+  assert.ok(done?.type === 'done');
+  assert.deepEqual(done.messages!.map((m) => m.text), ['ya ya', 'hahaha']);
+  // The prompt carries the person's measured style and real examples.
+  assert.match(lastBody!.messages[0].content, /TEXTS \(measured from \d+ real messages\)/);
+  assert.equal(lastBody!.messages.at(-1)?.content, 'coming?');
+  delete process.env.LLM_PROVIDER;
+  delete process.env.LLM_BASE_URL;
+});
