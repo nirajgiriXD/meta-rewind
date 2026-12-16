@@ -45,8 +45,9 @@ export async function guard(fn: () => Response | Promise<Response>): Promise<Res
 }
 
 /** The file a /media/<export>/<path> or /thumb/<export>/<path> address points to, if it is inside a known export. */
-export function mediaFile(req: Request, prefix: '/media/' | '/thumb/'): string | null {
-  const { pathname } = new URL(req.url);
+export const mediaFile = (req: Request, prefix: '/media/' | '/thumb/') => mediaFileAt(new URL(req.url).pathname, prefix);
+
+export function mediaFileAt(pathname: string, prefix: '/media/' | '/thumb/'): string | null {
   if (!pathname.startsWith(prefix)) return null;
   let parts: string[];
   try {
@@ -70,11 +71,13 @@ const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.csv': 'text/csv; charset=utf-8',
 };
 
+export const mediaType = (file: string) => TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+
 /** Sends a file like Express's sendFile: type, caching, "not modified" answers and byte ranges (video seeking needs those). */
 export function sendFile(req: Request, file: string, maxAgeSeconds: number): Response {
   const stat = fs.statSync(file);
   const headers = new Headers({
-    'Content-Type': TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
+    'Content-Type': mediaType(file),
     'Cache-Control': `public, max-age=${maxAgeSeconds}`,
     'Last-Modified': stat.mtime.toUTCString(),
     'Accept-Ranges': 'bytes',
