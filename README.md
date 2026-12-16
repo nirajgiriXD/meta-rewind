@@ -8,7 +8,7 @@ Everything runs on your own computer. Nothing is uploaded anywhere.
 
 ## What you get
 
-- **Messenger**: every chat, with bubbles, photos, videos, voice messages, stickers, reactions, calls and shared links. Your Facebook chat history and your separately downloaded **end-to-end encrypted chats are merged into one conversation per person**. You can search inside a chat, jump to any date, and browse a chat's shared media.
+- **Messenger**: every chat, with bubbles, photos, videos, voice messages, stickers, reactions, calls and shared links. Your Facebook chat history and your separately downloaded **end-to-end encrypted chats are merged into one conversation per person**. You can search inside a chat, jump to any date, and browse a chat's shared media. The download button at the top saves the whole chat as one HTML, JSON or text file.
 - **Facebook**: a feed of your posts, your profile (intro, about, friends, photos and albums), friends since dates, sent, received and removed requests, and who you follow.
 - **Instagram**: your profile grid, post viewer with carousels, a story player, Direct messages, followers, following and who doesn't follow you back.
 - **Your information / Your activity**: every other page in your download (likes, comments, searches, logins, ads, settings and more), readable and filterable.

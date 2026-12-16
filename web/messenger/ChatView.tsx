@@ -8,6 +8,7 @@ import { useIsMe } from '../owner.tsx';
 import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
 import { Spinner } from '../components/Spinner.tsx';
 import { fullDate, plural } from '../util.ts';
+import { ChatDownload } from './ChatDownload.tsx';
 import { MessageRow, type Variant } from './MessageRow.tsx';
 
 // Loading works like Messenger itself: a chat opens with only its newest PAGE messages, and
@@ -224,6 +225,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
           </small>
         </div>
         <div className="chat-head-actions">
+          {!!total && <ChatDownload threadId={thread.id} messages={total} />}
           <span className="date-jump">
             <button title="Jump to a date" onClick={() => setDateOpen((v) => !v)}><CalendarSearch size={20} /></button>
             {dateOpen && (
