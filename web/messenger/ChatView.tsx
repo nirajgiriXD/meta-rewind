@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowLeft, ArrowUp, CalendarSearch, Info, MessageCircleQuestionMark, Search, Sparkles, X } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
@@ -12,14 +11,22 @@ import { ChatDownload } from './ChatDownload.tsx';
 import { MessageRow, type Variant } from './MessageRow.tsx';
 
 // Loading works like Messenger itself: a chat opens with only its newest PAGE messages, and
-// older ones are fetched when you reach the top (newer ones when you reach the bottom after
-// a jump). So the scrollbar only covers what is loaded. At most MAX_KEPT messages are kept;
-// past that, the end you scrolled away from is dropped. The list also only puts the rows on
-// screen into the page (react-virtuoso).
+// older ones are fetched as you get near the top (newer ones near the bottom after a jump).
+// So the scrollbar only covers what is loaded. At most MAX_KEPT messages are kept; past that,
+// the end you scrolled away from is dropped.
+//
+// Every loaded message is in the page. A list that draws only the rows on screen has to guess
+// the height of the rows above, and the chat jumps each time a guess is corrected. With real
+// rows the browser itself keeps what you are reading in place (CSS scroll anchoring).
 const PAGE = 60;
 const MAX_KEPT = 300;
-// react-virtuoso needs a large, positive firstItemIndex that goes down as items are added on top.
-const BASE = 1_000_000;
+/** How close to an end, in pixels, the next messages are fetched: early enough to arrive unseen. */
+const LOAD_AHEAD = 1500;
+/** This close to an end counts as being there, for the jump buttons. */
+const END_THRESHOLD = 160;
+const ANCHORS = typeof CSS !== 'undefined' && CSS.supports('overflow-anchor', 'auto');
+
+type Align = 'start' | 'center' | 'end';
 
 export interface ChatViewHandle {
   jumpTo: (index: number) => void;
@@ -47,20 +54,10 @@ interface Window {
   first: number;
   items: Message[];
   epoch: number; // changes when we jump somewhere new and start a fresh slice
-  open: { index: number; align: 'start' | 'center' | 'end' }; // where the list opens, inside items
 }
 
-interface ListContext {
-  thread: ThreadSummary;
-  others: string[];
-  hasOlder: boolean;
-  hasNewer: boolean;
-}
-
-function ListHeader({ context }: { context?: ListContext }) {
-  if (!context) return null;
-  if (context.hasOlder) return <div className="chat-loading-more"><Spinner /></div>;
-  const { thread, others } = context;
+function ListHeader({ thread, others, hasOlder }: { thread: ThreadSummary; others: string[]; hasOlder: boolean }) {
+  if (hasOlder) return <div className="chat-loading-more"><Spinner /></div>;
   return (
     <div className="chat-intro">
       {thread.photo ? <Avatar name={thread.title} src={thread.photo} size={64} /> : thread.isGroup ? <GroupAvatar names={others} size={64} /> : <Avatar name={thread.title} size={64} />}
@@ -69,12 +66,6 @@ function ListHeader({ context }: { context?: ListContext }) {
     </div>
   );
 }
-
-function ListFooter({ context }: { context?: ListContext }) {
-  return context?.hasNewer ? <div className="chat-loading-more"><Spinner /></div> : <div style={{ height: 16 }} />;
-}
-
-const LIST_COMPONENTS = { Header: ListHeader, Footer: ListFooter };
 
 async function fetchMessages(threadId: string, start: number, end: number): Promise<Message[]> {
   if (end <= start) return [];
@@ -96,19 +87,25 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
   }, [notice]);
   const [atBottom, setAtBottom] = useState(true);
   const [atTop, setAtTop] = useState(false);
-  const virtuoso = useRef<VirtuosoHandle>(null);
+  const scroller = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
+  const rows = useRef<HTMLDivElement>(null);
+  /** The message to hold in view after opening or jumping, while pictures around it still load.
+   *  Cleared as soon as you scroll yourself. */
+  const pin = useRef<{ index: number; align: Align } | null>(null);
   const winRef = useRef<Window | null>(null);
   winRef.current = win;
-  const busy = useRef({ older: false, newer: false });
+  /** The slice (its epoch) each end is loading for, so a load for a slice we left never blocks the new one. */
+  const busy = useRef({ older: 0, newer: 0 });
 
   /** Start a fresh slice around one message (or at the newest message). */
   const openAt = useCallback(
-    async (index: number, align: Window['open']['align']) => {
+    async (index: number, align: Align) => {
       const start = align === 'end' ? Math.max(0, total - PAGE) : align === 'start' ? index : Math.max(0, index - PAGE / 2);
       const end = align === 'end' ? total : Math.min(total, index + (align === 'start' ? PAGE : PAGE / 2));
       const items = await fetchMessages(thread.id, start, end);
-      busy.current = { older: false, newer: false };
-      setWin((w) => ({ first: start, items, epoch: (w?.epoch ?? 0) + 1, open: { index: Math.max(0, index - start), align } }));
+      pin.current = { index, align };
+      setWin((w) => ({ first: start, items, epoch: (w?.epoch ?? 0) + 1 }));
     },
     [thread.id, total],
   );
@@ -119,26 +116,40 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
     else openAt(total - 1, 'end');
   }, [openAt, initialIndex, total]);
 
+  // Browsers do not anchor at the very top, and some not at all: there, hold the message that
+  // was on top in place ourselves when the loaded messages change.
+  const held = useRef<{ row: Element; top: number } | null>(null);
+  const hold = useCallback(() => {
+    const el = scroller.current;
+    held.current = null;
+    if (!el || pin.current || (ANCHORS && el.scrollTop > 0)) return;
+    const edge = el.getBoundingClientRect().top;
+    const row = [...(rows.current?.children ?? [])].find((r) => r.getBoundingClientRect().bottom > edge);
+    if (row) held.current = { row, top: row.getBoundingClientRect().top };
+  }, []);
+
   const loadOlder = useCallback(async () => {
     const w = winRef.current;
-    if (!w || w.first === 0 || busy.current.older) return;
-    busy.current.older = true;
+    if (!w || w.first === 0 || busy.current.older === w.epoch) return;
+    busy.current.older = w.epoch;
     const older = await fetchMessages(thread.id, Math.max(0, w.first - PAGE), w.first);
+    hold();
     setWin((cur) => {
       if (!cur || cur.epoch !== w.epoch || cur.first !== w.first) return cur;
       let items = [...older, ...cur.items];
       if (items.length > MAX_KEPT) items = items.slice(0, MAX_KEPT); // drop the far (newest) end
       return { ...cur, first: cur.first - older.length, items };
     });
-    busy.current.older = false;
-  }, [thread.id]);
+    if (busy.current.older === w.epoch) busy.current.older = 0;
+  }, [thread.id, hold]);
 
   const loadNewer = useCallback(async () => {
     const w = winRef.current;
-    if (!w || w.first + w.items.length >= total || busy.current.newer) return;
-    busy.current.newer = true;
+    if (!w || w.first + w.items.length >= total || busy.current.newer === w.epoch) return;
+    busy.current.newer = w.epoch;
     const from = w.first + w.items.length;
     const newer = await fetchMessages(thread.id, from, Math.min(total, from + PAGE));
+    hold();
     setWin((cur) => {
       if (!cur || cur.epoch !== w.epoch || cur.first + cur.items.length !== from) return cur;
       let items = [...cur.items, ...newer];
@@ -150,41 +161,106 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
       }
       return { ...cur, first, items };
     });
-    busy.current.newer = false;
-  }, [thread.id, total]);
+    if (busy.current.newer === w.epoch) busy.current.newer = 0;
+  }, [thread.id, total, hold]);
+
+  /** Scroll to the pinned message, if there is one. */
+  const place = useCallback(() => {
+    const el = scroller.current;
+    const at = pin.current;
+    if (!el || !at) return;
+    if (at.align === 'start') el.scrollTop = 0;
+    else if (at.align === 'end') el.scrollTop = el.scrollHeight;
+    else {
+      const row = rows.current?.children[at.index - (winRef.current?.first ?? 0)];
+      if (!row) return;
+      const r = row.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      el.scrollTop += r.top - box.top - Math.max(0, (box.height - r.height) / 2);
+    }
+  }, []);
+  const unpin = useCallback(() => {
+    pin.current = null;
+  }, []);
+
+  /** Fetch more when an end is near, and note whether we are at one. */
+  const onScroll = useCallback(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const below = el.scrollHeight - el.scrollTop - el.clientHeight;
+    setAtTop(el.scrollTop < END_THRESHOLD);
+    setAtBottom(below < END_THRESHOLD);
+    if (el.scrollTop < LOAD_AHEAD) loadOlder();
+    if (below < LOAD_AHEAD) loadNewer();
+  }, [loadOlder, loadNewer]);
+
+  const listKey = win ? `${thread.id}:${win.epoch}` : null;
+  useLayoutEffect(() => {
+    if (!listKey || !content.current) return;
+    place();
+    // Runs at once, and again whenever messages are added or a picture gets its size.
+    const watch = new ResizeObserver(() => {
+      place();
+      onScroll();
+    });
+    watch.observe(content.current);
+    return () => watch.disconnect();
+  }, [listKey, place, onScroll]);
+
+  useLayoutEffect(() => {
+    const h = held.current;
+    held.current = null;
+    if (h?.row.isConnected && scroller.current) scroller.current.scrollTop += h.row.getBoundingClientRect().top - h.top;
+  }, [win]);
 
   const jumpTo = useCallback(
     (index: number) => {
       const w = winRef.current;
       setHighlight(index);
       if (w && index >= w.first && index < w.first + w.items.length) {
-        virtuoso.current?.scrollToIndex({ index: index - w.first, align: 'center', behavior: 'auto' });
+        pin.current = { index, align: 'center' };
+        place();
       } else {
         openAt(index, 'center');
       }
     },
-    [openAt],
+    [openAt, place],
+  );
+
+  /** Glide to the end if it is near, else go there at once. */
+  const goToEnd = useCallback(
+    (index: number, align: 'start' | 'end') => {
+      const el = scroller.current;
+      if (!el) return;
+      const top = align === 'start' ? 0 : el.scrollHeight - el.clientHeight;
+      if (Math.abs(top - el.scrollTop) < 4 * el.clientHeight) {
+        pin.current = null;
+        el.scrollTo({ top, behavior: 'smooth' });
+      } else {
+        pin.current = { index, align };
+        place();
+      }
+    },
+    [place],
   );
 
   const scrollToLatest = useCallback(() => {
     const w = winRef.current;
     if (w && w.first + w.items.length >= total) {
-      const far = w.items.length > 120;
-      virtuoso.current?.scrollToIndex({ index: w.items.length - 1, align: 'end', behavior: far ? 'auto' : 'smooth' });
+      goToEnd(total - 1, 'end');
     } else {
       openAt(total - 1, 'end');
     }
-  }, [total, openAt]);
+  }, [total, openAt, goToEnd]);
 
   const scrollToFirst = useCallback(() => {
     const w = winRef.current;
     if (w && w.first === 0) {
-      const far = w.items.length > 120;
-      virtuoso.current?.scrollToIndex({ index: 0, align: 'start', behavior: far ? 'auto' : 'smooth' });
+      goToEnd(0, 'start');
     } else {
       openAt(0, 'start');
     }
-  }, [openAt]);
+  }, [openAt, goToEnd]);
 
   /** A click on a message: hand it on, and mark it while it is the linked one. */
   const select = useCallback(
@@ -270,38 +346,27 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
         ) : !win ? (
           <Spinner />
         ) : (
-          <Virtuoso
-            key={`${thread.id}:${win.epoch}`}
-            ref={virtuoso}
-            data={win.items}
-            firstItemIndex={BASE + win.first}
-            initialTopMostItemIndex={{ index: win.open.index, align: win.open.align }}
-            context={{ thread, others, hasOlder: win.first > 0, hasNewer: win.first + win.items.length < total }}
-            components={LIST_COMPONENTS}
-            increaseViewportBy={{ top: 600, bottom: 300 }}
-            startReached={loadOlder}
-            endReached={loadNewer}
-            atBottomThreshold={160}
-            atBottomStateChange={setAtBottom}
-            atTopThreshold={160}
-            atTopStateChange={setAtTop}
-            computeItemKey={(_, msg) => msg.id}
-            itemContent={(i, msg) => {
-              const rel = i - BASE - win.first;
-              return (
-                <MessageRow
-                  msg={msg}
-                  prev={win.items[rel - 1]}
-                  next={win.items[rel + 1]}
-                  mine={isMe(msg.sender)}
-                  isGroup={thread.isGroup}
-                  highlight={highlight === i - BASE}
-                  variant={variant}
-                  onSelect={onPick && select}
-                />
-              );
-            }}
-          />
+          <div key={listKey} ref={scroller} className="chat-scroll" tabIndex={0} onScroll={onScroll} onWheel={unpin} onTouchMove={unpin} onPointerDown={unpin} onKeyDown={unpin}>
+            <div ref={content}>
+              <ListHeader thread={thread} others={others} hasOlder={win.first > 0} />
+              <div ref={rows}>
+                {win.items.map((msg, i) => (
+                  <MessageRow
+                    key={msg.id}
+                    msg={msg}
+                    prev={win.items[i - 1]}
+                    next={win.items[i + 1]}
+                    mine={isMe(msg.sender)}
+                    isGroup={thread.isGroup}
+                    highlight={highlight === win.first + i}
+                    variant={variant}
+                    onSelect={onPick && select}
+                  />
+                ))}
+              </div>
+              {win.first + win.items.length < total ? <div className="chat-loading-more"><Spinner /></div> : <div style={{ height: 16 }} />}
+            </div>
+          </div>
         )}
         {win && !!total && (
           <div className="chat-jumps">
