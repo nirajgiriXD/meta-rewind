@@ -55,9 +55,9 @@ test('names messages for links, and reads the name back from #m-…', () => {
   assert.equal(keyFromHash(''), null);
 });
 
-test('shows the date in a chat after a quiet hour or when the day changes', () => {
+test('shows the date in a chat after 5 quiet minutes or when the day changes', () => {
   const at = (d: number, h: number, mi: number) => new Date(2026, 3, d, h, mi).getTime();
   assert.equal(needsSeparator(at(13, 23, 58), at(14, 0, 1)), true);
-  assert.equal(needsSeparator(at(14, 0, 1), at(14, 0, 20)), false);
-  assert.equal(needsSeparator(at(14, 0, 20), at(14, 12, 9)), true);
+  assert.equal(needsSeparator(at(14, 0, 1), at(14, 0, 6)), false);
+  assert.equal(needsSeparator(at(14, 0, 1), at(14, 0, 7)), true);
 });

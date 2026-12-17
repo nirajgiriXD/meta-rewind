@@ -40,9 +40,9 @@ export function shortWhen(t: number | undefined): string {
   return fFull.format(t);
 }
 
-const SEPARATOR_GAP = 60 * 60 * 1000;
+const SEPARATOR_GAP = 5 * 60 * 1000;
 
-/** Whether a conversation shows the date between two messages: after a quiet hour, or when the day changes. */
+/** Whether a conversation shows the date between two messages: after more than 5 quiet minutes, or when the day changes. */
 export function needsSeparator(before: number, after: number): boolean {
   return after - before > SEPARATOR_GAP || new Date(before).toDateString() !== new Date(after).toDateString();
 }
