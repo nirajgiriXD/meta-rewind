@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fixMojibake, normName } from '../server/util/text.ts';
-import { linkify, splitCode } from '../web/util.ts';
+import { linkify, needsSeparator, splitCode } from '../web/util.ts';
 import { keyFromHash, messageKey } from '../server/message-key.ts';
 
 const garble = (s: string) => Buffer.from(s, 'utf8').toString('latin1');
@@ -53,4 +53,11 @@ test('names messages for links, and reads the name back from #m-…', () => {
   assert.equal(keyFromHash(`#m-${key}`), key);
   assert.equal(keyFromHash('#something-else'), null);
   assert.equal(keyFromHash(''), null);
+});
+
+test('shows the date in a chat after a quiet hour or when the day changes', () => {
+  const at = (d: number, h: number, mi: number) => new Date(2026, 3, d, h, mi).getTime();
+  assert.equal(needsSeparator(at(13, 23, 58), at(14, 0, 1)), true);
+  assert.equal(needsSeparator(at(14, 0, 1), at(14, 0, 20)), false);
+  assert.equal(needsSeparator(at(14, 0, 20), at(14, 12, 9)), true);
 });

@@ -4,7 +4,7 @@ import { FileText, Maximize2, Phone, PhoneMissed, Video } from 'lucide-react';
 import type { Message } from '../../server/types.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { Lightbox } from '../components/Lightbox.tsx';
-import { fullDateTime, isOnlyEmoji, linkify, separatorWhen, splitCode, thumb } from '../util.ts';
+import { fullDateTime, isOnlyEmoji, linkify, needsSeparator, separatorWhen, splitCode, thumb } from '../util.ts';
 
 export type Variant = 'messenger' | 'instagram';
 
@@ -23,7 +23,6 @@ interface Props {
 }
 
 const GROUP_GAP = 5 * 60 * 1000;
-const SEPARATOR_GAP = 60 * 60 * 1000;
 
 function sameRun(a: Message | undefined, b: Message | undefined) {
   return !!a && !!b && a.sender === b.sender && Math.abs(a.time - b.time) < GROUP_GAP && a.kind !== 'system' && b.kind !== 'system' && a.kind !== 'call' && b.kind !== 'call';
@@ -78,9 +77,9 @@ const SOURCE_LABEL: Record<Message['source'], string> = {
 function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight, origin, onSelect }: Props) {
   const [lightbox, setLightbox] = useState<number | null>(null);
   const openGallery = useContext(ChatGalleryContext);
-  const showSeparator = !prev || msg.time - prev.time > SEPARATOR_GAP;
+  const showSeparator = !prev || needsSeparator(prev.time, msg.time);
   const first = showSeparator || !sameRun(prev, msg);
-  const last = !sameRun(msg, next) || (!!next && next.time - msg.time > SEPARATOR_GAP);
+  const last = !sameRun(msg, next) || (!!next && needsSeparator(msg.time, next.time));
   const separator = showSeparator && <div className="chat-sep">{separatorWhen(msg.time)}</div>;
 
   if (msg.kind === 'system') {

@@ -40,6 +40,13 @@ export function shortWhen(t: number | undefined): string {
   return fFull.format(t);
 }
 
+const SEPARATOR_GAP = 60 * 60 * 1000;
+
+/** Whether a conversation shows the date between two messages: after a quiet hour, or when the day changes. */
+export function needsSeparator(before: number, after: number): boolean {
+  return after - before > SEPARATOR_GAP || new Date(before).toDateString() !== new Date(after).toDateString();
+}
+
 /** Separator inside a conversation: "Today at 3:45 PM", "Mon 3:45 PM", "Mar 4, 2021, 3:45 PM". */
 export function separatorWhen(t: number): string {
   const d = new Date(t);
