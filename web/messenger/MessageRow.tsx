@@ -18,6 +18,8 @@ interface Props {
   variant: Variant;
   /** Says where the message came from, in its hover text. Defaults to which export it is from. */
   origin?: string;
+  /** Where the message sits in the whole chat, counting from 1, shown first in its hover text. */
+  number?: number;
   /** Called when the message itself is clicked (not a link, photo or button in it). */
   onSelect?: (msg: Message) => void;
 }
@@ -74,19 +76,20 @@ const SOURCE_LABEL: Record<Message['source'], string> = {
   instagram: 'From the Instagram export',
 };
 
-function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight, origin, onSelect }: Props) {
+function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight, origin, number, onSelect }: Props) {
   const [lightbox, setLightbox] = useState<number | null>(null);
   const openGallery = useContext(ChatGalleryContext);
   const showSeparator = !prev || needsSeparator(prev.time, msg.time);
   const first = showSeparator || !sameRun(prev, msg);
   const last = !sameRun(msg, next) || (!!next && needsSeparator(msg.time, next.time));
   const separator = showSeparator && <div className="chat-sep">{separatorWhen(msg.time)}</div>;
+  const hover = (...parts: string[]) => [number && `#${number.toLocaleString()}`, ...parts].filter(Boolean).join(' · ');
 
   if (msg.kind === 'system') {
     return (
       <div className="row-wrap">
         {separator}
-        <div className={`chat-system${highlight ? ' hl' : ''}`} title={fullDateTime(msg.time)}>{msg.text}</div>
+        <div className={`chat-system${highlight ? ' hl' : ''}`} title={hover(fullDateTime(msg.time))}>{msg.text}</div>
       </div>
     );
   }
@@ -99,7 +102,7 @@ function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight, origin, onS
         {separator}
         <div className={`row ${mine ? 'mine' : 'theirs'}${highlight ? ' hl' : ''}`}>
           {!mine && <span className="row-avatar" />}
-          <div className="call-pill" title={fullDateTime(msg.time)}>
+          <div className="call-pill" title={hover(fullDateTime(msg.time))}>
             <span className={`call-icon${missed ? ' missed' : ''}`}>{missed ? <PhoneMissed size={18} /> : video ? <Video size={18} /> : <Phone size={18} />}</span>
             <span>
               <strong>{msg.text ?? (video ? 'Video chat' : 'Audio call')}</strong>
@@ -132,7 +135,7 @@ function MessageRowImpl({ msg, prev, next, mine, isGroup, highlight, origin, onS
       {isGroup && !mine && first && <div className="row-sender">{msg.sender}</div>}
       <div className={`row ${mine ? 'mine' : 'theirs'}${highlight ? ' hl' : ''}`}>
         {!mine && <span className="row-avatar">{last && <Avatar name={msg.sender} size={28} />}</span>}
-        <div className={`stack ${msg.reactions.length ? 'has-reactions' : ''}`} title={`${fullDateTime(msg.time)} · ${origin ?? SOURCE_LABEL[msg.source]}`} onClick={pick}>
+        <div className={`stack ${msg.reactions.length ? 'has-reactions' : ''}`} title={hover(fullDateTime(msg.time), origin ?? SOURCE_LABEL[msg.source])} onClick={pick}>
           {msg.kind === 'unsent' && <div className={`bubble unsent ${shape}`}>{mine ? 'You unsent a message' : `${msg.sender.split(' ')[0]} unsent a message`}</div>}
 
           {!!images.length && (

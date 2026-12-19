@@ -360,6 +360,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
                     isGroup={thread.isGroup}
                     highlight={highlight === win.first + i}
                     variant={variant}
+                    number={win.first + i + 1}
                     onSelect={onPick && select}
                   />
                 ))}
