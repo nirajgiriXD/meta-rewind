@@ -175,7 +175,9 @@ test('echo mode answers a question with the matching messages, without any AI', 
 // ---------------------------------------------------------------- a stand-in AI server
 
 let server: http.Server;
-let lastBody: { messages: { role: string; content: string }[]; max_tokens?: number } | null = null;
+let lastBody: { messages: { role: string; content: string }[]; max_tokens?: number; reasoning_effort?: string } | null = null;
+let strict = false; // turns down fields it does not know, as some servers do
+let calls = 0;
 before(async () => {
   server = http.createServer((req, res) => {
     if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'nomic-embed' }, { id: 'tiny-chat' }] }));
@@ -183,6 +185,8 @@ before(async () => {
     req.on('data', (c) => (body += c));
     req.on('end', () => {
       lastBody = JSON.parse(body);
+      calls++;
+      if (strict && lastBody?.reasoning_effort) return res.writeHead(400).end('unknown field');
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
       // A reasoning model: its thinking arrives split across chunks and must not show.
       for (const piece of ['<thi', 'nk>secret plan</th', 'ink>ya', ' ya\nha', 'haha']) {
@@ -202,6 +206,20 @@ test('streams an answer from a local server and drops the thinking', async () =>
   assert.equal(text, 'ya ya\nhahaha');
   assert.equal(lastBody?.messages[0].content, 'be Bo');
   assert.equal(lastBody?.max_tokens, undefined, 'no output budget is sent');
+
+  assert.equal(lastBody?.reasoning_effort, undefined, 'thinking is left alone unless asked');
+
+  // Thinking can be switched off; a server that does not know how is asked again without it, once.
+  const quick = () => collect(streamChat({ system: '', messages: [{ role: 'user', content: 'hi' }], think: false }));
+  await quick();
+  assert.equal(lastBody?.reasoning_effort, 'none');
+  strict = true;
+  calls = 0;
+  assert.equal((await quick()).join(''), 'ya ya\nhahaha');
+  assert.equal(calls, 2);
+  await quick();
+  assert.equal(calls, 3, 'remembered');
+  strict = false;
 
   const t = someChat();
   const events = await collect(reply(store, t.id, { transcript: [{ sender: 'Sam Owner', text: 'coming?', time: 1 }] }));

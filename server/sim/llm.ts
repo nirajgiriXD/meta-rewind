@@ -123,6 +123,11 @@ class ThinkFilter {
   }
 }
 
+// Reasoning models write long hidden thoughts before each answer. These switch that off: the
+// first is understood by LM Studio and Ollama, the second by llama.cpp and vLLM.
+const NO_THINKING = { reasoning_effort: 'none', chat_template_kwargs: { enable_thinking: false } };
+const refusesNoThinking = new Set<string>(); // servers + models that do not know these fields
+
 /**
  * Streams the model's answer as it is written. No output budget is sent: a local server
  * reserves it out of the loaded context window up front, so any number is either too small
@@ -134,15 +139,15 @@ export async function* streamChat(opts: {
   signal?: AbortSignal;
   temperature?: number;
   maxChars?: number;
+  think?: boolean; // false: answer at once, for simple work where speed matters
 }): AsyncGenerator<string> {
   const t = await target();
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(new LlmError('timeout')), timeoutMs());
   const onAbort = () => stop.abort();
   opts.signal?.addEventListener('abort', onAbort);
-  let res: Response;
-  try {
-    res = await fetch(`${t.baseUrl}/chat/completions`, {
+  const send = (extra: object) =>
+    fetch(`${t.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${process.env.LLM_API_KEY || 'local'}` },
       body: JSON.stringify({
@@ -150,9 +155,21 @@ export async function* streamChat(opts: {
         messages: [{ role: 'system', content: opts.system }, ...opts.messages],
         stream: true,
         temperature: opts.temperature ?? 0.8,
+        ...extra,
       }),
       signal: stop.signal,
     });
+  const who = `${t.baseUrl} ${t.model}`;
+  const noThinking = opts.think === false && !refusesNoThinking.has(who);
+  let res: Response;
+  try {
+    res = await send(noThinking ? NO_THINKING : {});
+    if (noThinking && (res.status === 400 || res.status === 422)) {
+      // Maybe the server does not know the fields. If it works without them, leave them out from now on.
+      await res.body?.cancel();
+      res = await send({});
+      if (res.ok) refusesNoThinking.add(who);
+    }
   } catch (e) {
     clearTimeout(timer);
     opts.signal?.removeEventListener('abort', onAbort);
