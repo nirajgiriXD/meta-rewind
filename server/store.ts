@@ -739,18 +739,18 @@ function isAutoGroupName(title: string, members: string[]): boolean {
   return rest.replace(/and|\d+others?/g, '') === '';
 }
 
-const REACTION_NOTE = /^(?:(.+?) )?reacted (.+?) to your message\s*$/i;
+const REACTION_NOTE = /^(?:.+? )?(?:reacted (.+?) to (?:your|a) message|liked a message)\s*$/i;
 const plainEmoji = (e: string) => e.replace(/[\uFE0F\u200D]/g, '');
 
 /** Exports save each reaction twice: on the message itself, and as a separate
- *  "Reacted 😂 to your message" line. The bubble already shows it, so the line is
+ *  "Reacted 😂 to your message" or "Liked a message" line. The bubble already shows it, so the line is
  *  dropped, but only when that reaction really is on one of the earlier messages. */
 function dropReactionNotes(messages: Message[]): Message[] {
   const firstName = (n: string) => n.split(' ')[0];
   return messages.filter((m, i) => {
     const note = m.kind === 'system' && m.text ? REACTION_NOTE.exec(m.text.trim()) : null;
     if (!note) return true;
-    const emoji = plainEmoji(note[2]);
+    const emoji = plainEmoji(note[1] ?? '❤'); // a like is a heart
     for (let j = i - 1; j >= Math.max(0, i - 300); j--) {
       for (const r of messages[j].reactions) {
         if (plainEmoji(r.emoji) === emoji && (!r.actor || firstName(r.actor) === firstName(m.sender))) return false;

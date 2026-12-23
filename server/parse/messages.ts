@@ -31,6 +31,8 @@ const CALL = /\b(call ended|missed (a |your )?(video |audio )?call|started (a |a
 const TYPED = /^(i|i['’]?m|i['’]?ve|we)\b/i;
 const SYSTEM =
   /(named the group|changed the group (name|photo)|left the group|added .+ to the group|removed .+ from the group|set (the|your|his|her|their) nickname|cleared (the|your) nickname|changed the (chat )?theme|set the (quick reaction|emoji)|changed the (quick reaction|emoji)|pinned a message|unpinned a message|You are now connected|created the group|turned (on|off) .{0,30}\b(disappearing messages|vanish mode|encrypt\w+|link sharing|(member|admin) approval|read receipts|message requests)|You can now message and call|joined the group|is waiting for you to accept|replied to your story$|reacted .+ to your message|You missed a call from|made .+ an admin|changed the group description)/i;
+// "Liked a message", "Ann reacted 😂 to a message": the export writes a line for each reaction too.
+const REACTED = /^(?:.{1,60} )?(?:liked a message|reacted [^\p{L}]+ to (?:a|your) message)\s*$/iu;
 const PLACEHOLDER = /^.{0,80}? sent (an attachment|a link|a photo|\d+ photos|a video|a voice message|a GIF|a sticker|a file)\.?$/i;
 
 function classify(text: string | undefined, media: MediaRef[], share: Share | undefined, unsent: boolean, call: string | undefined): MessageKind {
@@ -39,6 +41,7 @@ function classify(text: string | undefined, media: MediaRef[], share: Share | un
   if (media.length) return 'media';
   if (share?.url) return 'link';
   if (text && SYSTEM.test(text) && text.length < 160) return 'system';
+  if (text && REACTED.test(text) && !TYPED.test(text)) return 'system';
   return 'text';
 }
 

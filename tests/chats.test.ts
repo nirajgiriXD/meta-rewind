@@ -37,6 +37,9 @@ put(`facebook-b/${INBOX}/family_6/message_1.json`, chat('Family', ['Uncle', 'Aun
 // Two groups with the same people but other names, in one export.
 put(`facebook-b/${INBOX}/lunch_7/message_1.json`, chat('Lunch', ['Eve', 'Flo', ME], ['Eve', '2024-05-01T10:00Z', 'noodles']));
 put(`facebook-b/${INBOX}/work_8/message_1.json`, chat('Work', ['Flo', 'Eve', ME], ['Flo', '2024-05-02T10:00Z', 'report']));
+// Reactions are saved on the message, and again as a line of their own.
+const liked = chat('Gia', ['Gia', ME], [ME, '2024-06-01T10:00Z', 'made it home'], ['Gia', '2024-06-01T10:01Z', 'Liked a message'], ['Gia', '2024-06-01T10:02Z', 'Gia reacted 😂 to a message'], ['Gia', '2024-06-01T10:03Z', 'I liked a message']);
+put(`facebook-b/${INBOX}/gia_9/message_1.json`, { ...liked, messages: liked.messages.map((m, i) => (i ? m : { ...m, reactions: [{ reaction: '❤', actor: 'Gia' }] })) });
 // Files that were cut off while unzipping.
 put('facebook-b/your_facebook_activity/posts/your_posts_2.json', '[{"timestamp": 17');
 put('facebook-b/your_facebook_activity/posts/album/1.json', '{"name": "Cut');
@@ -98,6 +101,15 @@ test('keeps the newest search hits of all chats', () => {
 test('tells a typed sentence from a note about chat settings', () => {
   const t = store.thread(chats.find((c) => c.title === 'Ann')!.id)!;
   assert.deepEqual(t.messages.map((m) => m.kind), ['text', 'system']);
+});
+
+test('hides a line about a like that the message already shows', () => {
+  const t = store.thread(chats.find((c) => c.title === 'Gia')!.id)!;
+  assert.deepEqual(t.messages.map((m) => [m.kind, m.text]), [
+    ['text', 'made it home'],
+    ['system', 'Gia reacted 😂 to a message'], // no such reaction on a message: kept as a note
+    ['text', 'I liked a message'], // typed by a person
+  ]);
 });
 
 test('reads the name from a profile that also holds lists', () => {
