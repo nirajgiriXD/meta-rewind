@@ -91,8 +91,18 @@ export class Store {
     return p;
   }
 
+  /** A page, or undefined when its file is damaged: one bad file must not take the whole app down. */
+  private readable(src: Source, rel: string): ParsedPage | undefined {
+    try {
+      return this.page(src, rel);
+    } catch (e) {
+      console.warn(`[meta-rewind] could not read ${rel}:`, (e as Error).message);
+      return undefined;
+    }
+  }
+
   private entriesOf(platform: Source['platform'], re: RegExp): Entry[] {
-    return this.find(platform, re).flatMap(({ src, rel }) => this.page(src, rel).entries);
+    return this.find(platform, re).flatMap(({ src, rel }) => this.readable(src, rel)?.entries ?? []);
   }
 
   // ------------------------------------------------------------ owner
@@ -106,6 +116,7 @@ export class Store {
     const m = this.sources.find((s) => s.platform === 'messenger');
     if (m) {
       const counts = new Map<string, number>();
+      const friends = new Set<string>(); // a chat between two people is named after the other one
       let n = 0;
       for (const rel of this.allFiles(m).filter((f) => f.endsWith('.json') && !f.includes('/')).slice(0, 40)) {
         try {
@@ -113,9 +124,13 @@ export class Store {
           if (!Array.isArray(j.participants)) continue;
           n++;
           for (const p of j.participants as string[]) counts.set(p, (counts.get(p) ?? 0) + 1);
+          if (j.participants.length === 2) friends.add(normName(String(j.threadName ?? '').replace(/_\d+$/, '')));
         } catch { /* not a thread file */ }
       }
-      for (const [name, c] of counts) if (c === n && n > 1) this.ownerNames.add(name);
+      const always = n > 1 ? [...counts].filter(([, c]) => c === n).map(([name]) => name) : [];
+      // With only a few chats, a friend can be in all of them too.
+      const me = always.filter((name) => !friends.has(normName(name)));
+      for (const name of me.length ? me : always) this.ownerNames.add(name);
     }
     // JSON exports have no header page: read the name and username from the profile files.
     const fbJsonName = fbName ? undefined : this.entriesOf('facebook', /profile_information\/profile_information\.json$/)[0]?.title;
@@ -164,14 +179,14 @@ export class Store {
   }
 
   private loadThreads() {
-    const raws: { app: ChatApp; raw: RawThread }[] = [];
+    const raws: { app: ChatApp; raw: RawThread; from: string }[] = []; // from: the export it is in
     const cache = new ChatCache();
     for (const src of this.sources) {
       const app: ChatApp = src.platform === 'instagram' ? 'instagram' : 'messenger';
       for (const t of this.findThreadDirs(src)) {
         try {
           const raw = cache.get(src, t.files.map((f) => `${t.dir}/${f}`), () => (t.json ? parseJsonThread(src, t.dir, t.files) : parseHtmlThread(src, t.dir, t.files)));
-          if (raw) raws.push({ app, raw });
+          if (raw) raws.push({ app, raw, from: src.id });
         } catch (e) {
           console.warn(`[meta-rewind] could not read chat ${t.dir}:`, (e as Error).message);
         }
@@ -180,7 +195,7 @@ export class Store {
         for (const rel of this.allFiles(src).filter((f) => f.endsWith('.json') && !f.includes('/'))) {
           try {
             const raw = cache.get(src, [rel], () => parseE2eeThread(src, rel));
-            if (raw) raws.push({ app, raw });
+            if (raw) raws.push({ app, raw, from: src.id });
           } catch (e) {
             console.warn(`[meta-rewind] could not read chat ${rel}:`, (e as Error).message);
           }
@@ -194,7 +209,8 @@ export class Store {
 
     const byPeople = new Map<string, Thread>();
     const byTitle = new Map<string, Thread>();
-    for (const { app, raw } of raws) {
+    const exportsOf = new Map<Thread, Set<string>>();
+    for (const { app, raw, from } of raws) {
       const others = raw.participants.filter((p) => !this.ownerNames.has(p));
       const people = raw.participants.length ? raw.participants : [raw.title, this.ownerDisplay];
       const isGroup = people.length > 2;
@@ -202,14 +218,29 @@ export class Store {
       // Unnamed encrypted group chats are called "AliceandBob": show "Alice, Bob" instead.
       if (raw.source === 'e2ee' && others.length > 1 && isAutoGroupName(title, others)) title = others.join(', ');
       if (!title) title = others.join(', ') || 'Unknown';
-      const peopleKey = `${app}|${people.map(normName).sort().join(',')}`;
-      const titleKey = `${app}|${isGroup}|${normName(title)}`;
-      const existing = byPeople.get(peopleKey) ?? byTitle.get(titleKey);
+      // Closed accounts are all called "Facebook user", so that name does not say who it was:
+      // such a chat is only the same as another one when it sits in the same folder.
+      const nameless = !isGroup && [title, ...others].every((n) => NO_NAME.test(n.trim()));
+      const peopleKey = nameless ? `${app}|folder|${path.posix.basename(raw.dirRel)}` : `${app}|${people.map(normName).sort().join(',')}`;
+      const titleKey = nameless ? peopleKey : `${app}|${isGroup}|${normName(title)}`;
+      let id = shortId(`${app}|${raw.source}|${raw.dirRel}`);
+      // Two exports taken at different times hold the same chat in the same folder, even when
+      // people joined or the chat was renamed in between. Encrypted chats have no folder, only a
+      // file name, and that can belong to someone else in another export.
+      const sameFolder = raw.source === 'e2ee' ? undefined : this.threads.get(id);
+      // Two groups in one export can share a name ("Family") and still be different groups.
+      const named = byTitle.get(titleKey);
+      const sameName = named && isGroup && exportsOf.get(named)?.has(from) ? undefined : named;
+      // The same people can have two groups too, with different names.
+      const samePeople = byPeople.get(peopleKey);
+      const twin = samePeople && isGroup && exportsOf.get(samePeople)?.has(from) && nameWords(samePeople.summary.title) !== nameWords(title);
+      const existing = byTitle.get(`${peopleKey}|${nameWords(title)}`) ?? (twin ? undefined : samePeople) ?? sameFolder ?? sameName;
       if (existing) {
+        exportsOf.get(existing)?.add(from);
         this.mergeInto(existing, raw);
         if (existing.summary.participants.length < people.length) existing.summary.participants = people;
       } else {
-        const id = shortId(`${app}|${raw.source}|${raw.dirRel}`);
+        while (this.threads.has(id)) id = shortId(`${id}+`);
         const thread: Thread = {
           summary: {
             id, app, title, participants: people, isGroup, folder: raw.folder, sources: [raw.source],
@@ -219,7 +250,9 @@ export class Store {
           lower: [],
         };
         this.threads.set(id, thread);
+        exportsOf.set(thread, new Set([from]));
         byPeople.set(peopleKey, thread);
+        byTitle.set(`${peopleKey}|${nameWords(title)}`, thread);
         byTitle.set(titleKey, thread);
       }
       byTitle.set(titleKey, byPeople.get(peopleKey) ?? byTitle.get(titleKey)!);
@@ -232,7 +265,15 @@ export class Store {
     t.summary.photo ??= raw.photo?.url;
     if (t.summary.folder === 'e2ee' || (raw.folder === 'inbox' && t.summary.folder !== 'inbox')) t.summary.folder = raw.folder === 'e2ee' ? t.summary.folder : raw.folder;
     const seen = new Set(t.messages.map(dedupeKey));
-    for (const m of raw.messages) if (!seen.has(dedupeKey(m))) t.messages.push(m);
+    // Ids are places in a file, so two exports of one chat use the same id for different messages.
+    const ids = new Set(t.messages.map((m) => m.id));
+    for (const m of raw.messages) {
+      if (seen.has(dedupeKey(m))) continue;
+      let id = m.id;
+      while (ids.has(id)) id += '+';
+      ids.add(id);
+      t.messages.push(id === m.id ? m : { ...m, id });
+    }
     t.messages.sort((a, b) => a.time - b.time);
   }
 
@@ -384,12 +425,13 @@ export class Store {
   });
 
   fbAlbums = memo((): Album[] =>
-    this.find('facebook', /posts\/album\/[^/]+\.(html|json)$/).map(({ src, rel }, i) => {
-      const p = this.page(src, rel);
+    this.find('facebook', /posts\/album\/[^/]+\.(html|json)$/).flatMap(({ src, rel }, i) => {
+      const p = this.readable(src, rel);
+      if (!p) return [];
       const photos = p.entries
         .filter((e) => e.media.length)
         .map((e) => ({ media: e.media[0], time: e.time, description: e.text.join('\n') || undefined, fields: e.fields }));
-      return { id: String(i), name: p.title, cover: photos[0]?.media.url, count: photos.length, photos };
+      return [{ id: String(i), name: p.title, cover: photos[0]?.media.url, count: photos.length, photos }];
     }),
   );
 
@@ -682,6 +724,12 @@ export class Store {
     return out.sort((a, b) => b.year - a.year || a.time - b.time);
   }
 }
+
+/** A title to compare by: an unnamed group lists its people in any order. */
+const nameWords = (title: string) => title.split(',').map(normName).sort().join(',');
+
+/** What an export writes for someone whose account is gone. */
+const NO_NAME = /^(?:(?:facebook|instagram|messenger) user|unknown)?$/i;
 
 /** Encrypted exports name unnamed groups by gluing member names: "AliceBobandCarol",
  *  "AliceBobCarolandSix6others". True when the title is only member names. */
