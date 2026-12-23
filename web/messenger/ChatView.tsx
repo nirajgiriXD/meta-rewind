@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowUp, CalendarSearch, Info, MessageCircleQuestionMark, Search, Sparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Info, MessageCircleQuestionMark, Search, Sparkles } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
 import { get } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
@@ -8,6 +8,7 @@ import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
 import { Spinner } from '../components/Spinner.tsx';
 import { fullDate, plural } from '../util.ts';
 import { ChatDownload } from './ChatDownload.tsx';
+import { DateJump } from './DateJump.tsx';
 import { MessageRow, type Variant } from './MessageRow.tsx';
 
 // Loading works like Messenger itself: a chat opens with only its newest PAGE messages, and
@@ -78,7 +79,6 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
   const total = thread.messageCount;
   const [win, setWin] = useState<Window | null>(null);
   const [highlight, setHighlight] = useState<number | null>(initialIndex ?? null);
-  const [dateOpen, setDateOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   useEffect(() => {
     if (!notice) return;
@@ -302,33 +302,24 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
         </div>
         <div className="chat-head-actions">
           {!!total && <ChatDownload threadId={thread.id} messages={total} />}
-          <span className="date-jump">
-            <button title="Jump to a date" onClick={() => setDateOpen((v) => !v)}><CalendarSearch size={20} /></button>
-            {dateOpen && (
-              <span className="date-pop">
-                <input
-                  type="date"
-                  autoFocus
-                  min={thread.firstTime ? new Date(thread.firstTime).toISOString().slice(0, 10) : undefined}
-                  max={thread.lastTime ? new Date(thread.lastTime).toISOString().slice(0, 10) : undefined}
-                  onChange={async (e) => {
-                    if (!e.target.value) return;
-                    const picked = new Date(`${e.target.value}T00:00:00`);
-                    const { index, time: found } = await get<{ index: number; time: number | null }>(`/api/threads/${thread.id}/index-at?time=${picked.getTime()}`);
-                    setDateOpen(false);
-                    jumpTo(index);
-                    // Say so when that day had no messages and we landed on another day.
-                    const day = (t: number) => new Date(t).toDateString();
-                    if (found && day(found) !== day(picked.getTime())) {
-                      const when = found < picked.getTime() ? 'the last one before it' : 'the next one';
-                      setNotice(`No messages on ${fullDate(picked.getTime())}. Showing ${when}, ${fullDate(found)}.`);
-                    } else setNotice(null);
-                  }}
-                />
-                <button onClick={() => setDateOpen(false)}><X size={16} /></button>
-              </span>
-            )}
-          </span>
+          {!!total && (
+            <DateJump
+              firstTime={thread.firstTime}
+              lastTime={thread.lastTime}
+              onFirst={scrollToFirst}
+              onLatest={scrollToLatest}
+              onPick={async (picked) => {
+                const { index, time: found } = await get<{ index: number; time: number | null }>(`/api/threads/${thread.id}/index-at?time=${picked}`);
+                jumpTo(index);
+                // Say so when that day had no messages and we landed on another day.
+                const day = (t: number) => new Date(t).toDateString();
+                if (found && day(found) !== day(picked)) {
+                  const when = found < picked ? 'the last one before it' : 'the next one';
+                  setNotice(`No messages on ${fullDate(picked)}. Showing ${when}, ${fullDate(found)}.`);
+                } else setNotice(null);
+              }}
+            />
+          )}
           {onSimulate && <button title="Chat with an AI copy of this chat" onClick={onSimulate}><Sparkles size={20} /></button>}
           {onToggleAsk && <button title="Ask the AI about this chat" onClick={onToggleAsk}><MessageCircleQuestionMark size={20} /></button>}
           <button title="Search in conversation" onClick={onToggleSearch}><Search size={20} /></button>
