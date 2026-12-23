@@ -56,7 +56,15 @@ async function target(): Promise<Target> {
     const s = SERVERS[name];
     const baseUrl = (process.env.LLM_BASE_URL || s.url).replace(/\/+$/, '');
     try {
-      const model = process.env.LLM_MODEL || (await loadedModel(baseUrl, 2500));
+      // Asked even when LLM_MODEL names the model: it shows whether this server is running at all.
+      const model = await loadedModel(baseUrl, 2500).then(
+        (loaded) => process.env.LLM_MODEL || loaded,
+        (e) => {
+          // It answered, only without a list of models. A model named by hand is enough then.
+          if (process.env.LLM_MODEL && (e instanceof LlmError || e instanceof SyntaxError)) return process.env.LLM_MODEL;
+          throw e;
+        },
+      );
       if (!model) {
         problems.push(`${s.label} at ${baseUrl} is running but has no chat model loaded.`);
         continue;
@@ -142,6 +150,7 @@ export async function* streamChat(opts: {
   think?: boolean; // false: answer at once, for simple work where speed matters
 }): AsyncGenerator<string> {
   const t = await target();
+  if (opts.signal?.aborted) return; // stopped while looking for the server
   const stop = new AbortController();
   const timer = setTimeout(() => stop.abort(new LlmError('timeout')), timeoutMs());
   const onAbort = () => stop.abort();
@@ -235,6 +244,7 @@ export async function* streamChat(opts: {
   } finally {
     clearTimeout(timer);
     opts.signal?.removeEventListener('abort', onAbort);
+    stop.abort(); // when the reader stops early, the model must stop writing too
   }
 }
 

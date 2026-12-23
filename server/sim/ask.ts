@@ -207,17 +207,19 @@ export function shortNames(names: string[]): Map<string, string> {
   return new Map(names.map((n) => [n, form?.(n) ?? n]));
 }
 
+const BULLET = /^(?:[-*•]|\d{1,3}[.)]\s)\s*/; // small models number their notes, whatever they are told
+
 /** The AI's notes, one per "- " line. Message numbers it made up are dropped. */
 export function parseNotes(text: string, known: Set<number>): Note[] {
   if (/^\s*NONE\b/i.test(text)) return [];
   return text
     .split('\n')
     .map((l) => l.trim())
-    .filter((l) => /^[-*•]/.test(l))
+    .filter((l) => BULLET.test(l))
     .map((l) => ({
       refs: [...new Set([...l.matchAll(/#(\d+)/g)].map((x) => Number(x[1])).filter((n) => known.has(n)))],
       text: l
-        .replace(/^[-*•]\s*/, '')
+        .replace(BULLET, '')
         .replace(/\s*[([]\s*(?:(?:and\s+)?#\d+[\s,;&]*)+[)\]]/g, '')
         .replace(/\s*#\d+/g, '')
         .trim(),

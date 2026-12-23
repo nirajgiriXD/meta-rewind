@@ -10,7 +10,7 @@ process.env.META_REWIND_DATA = fixtureData();
 const { Store } = await import('../server/store.ts');
 const { exchangesOf, measure, similar, toTurns } = await import('../server/sim/persona.ts');
 const { parseReply, profile, reply } = await import('../server/sim/simulator.ts');
-const { streamChat } = await import('../server/sim/llm.ts');
+const { status, streamChat } = await import('../server/sim/llm.ts');
 const { readParts } = await import('../server/saved.ts');
 const { ask, buildIndex, chatParts, fewAtOnce, findExcerpts, parseNotes, parsePick, shortNames } = await import('../server/sim/ask.ts');
 
@@ -154,6 +154,7 @@ test('reads the notes the AI took, and drops message numbers it made up', () => 
     { text: 'Bo likes football', refs: [] },
     { text: 'also and', refs: [13] },
   ]);
+  assert.deepEqual(parseNotes('1. Bo moved (#12)\n2) Bo sings', new Set([12])), [{ text: 'Bo moved', refs: [12] }, { text: 'Bo sings', refs: [] }], 'numbered notes');
   assert.deepEqual(parseNotes('NONE', new Set([1])), []);
 });
 
@@ -225,9 +226,13 @@ let strict = false; // turns down fields it does not know, as some servers do
 let calls = 0;
 let reading = ''; // the answer to a reading prompt
 let reads = 0;
+let endless = false; // keeps writing until the connection closes
+let hungUp: Promise<void>;
+let onHangUp = () => {};
 before(async () => {
   server = http.createServer((req, res) => {
     if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'nomic-embed' }, { id: 'tiny-chat' }] }));
+    if (!req.url?.endsWith('/chat/completions')) return res.writeHead(404).end();
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
@@ -235,6 +240,10 @@ before(async () => {
       calls++;
       if (strict && lastBody?.reasoning_effort) return res.writeHead(400).end('unknown field');
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      if (endless) {
+        const t = setInterval(() => res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: 'more' } }] })}\n\n`), 5);
+        return res.on('close', () => { clearInterval(t); onHangUp(); });
+      }
       if (reading && lastBody?.messages[1].content.includes('PART OF THE CHAT')) {
         reads++;
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: reading } }] })}\n\n`);
@@ -319,6 +328,42 @@ test('reads the whole chat once, and answers every question from the saved notes
   assert.ok(!next.some((e) => e.type === 'status' && /^Reading/.test(e.text)));
   assert.match(lastBody!.messages[0].content, /They greet each other/);
   reading = '';
+  delete process.env.LLM_PROVIDER;
+  delete process.env.LLM_BASE_URL;
+});
+
+test('a model named by hand does not hide that the server is off', async () => {
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  process.env.LLM_PROVIDER = 'local';
+  process.env.LLM_MODEL = 'my-model';
+  process.env.LLM_BASE_URL = `${url}/v1`;
+  assert.equal((await status()).model, 'my-model');
+  process.env.LLM_BASE_URL = `${url}/no-list`; // answers, but has no list of models
+  assert.equal((await status()).model, 'my-model');
+  process.env.LLM_BASE_URL = 'http://127.0.0.1:9/v1'; // nothing runs here
+  assert.equal((await status()).ok, false);
+  delete process.env.LLM_MODEL;
+  delete process.env.LLM_PROVIDER;
+  delete process.env.LLM_BASE_URL;
+});
+
+test('stops the AI when nobody reads on', async () => {
+  process.env.LLM_PROVIDER = 'local';
+  process.env.LLM_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  await status(); // look for the server again: the last test left another address
+  const ask = { system: '', messages: [{ role: 'user' as const, content: 'hi' }] };
+  calls = 0;
+  assert.deepEqual(await collect(streamChat({ ...ask, signal: AbortSignal.abort() })), []);
+  assert.equal(calls, 0, 'a stopped question is never sent');
+
+  endless = true;
+  hungUp = new Promise((r) => (onHangUp = r));
+  for await (const piece of streamChat(ask)) {
+    assert.equal(piece, 'more');
+    break;
+  }
+  await hungUp;
+  endless = false;
   delete process.env.LLM_PROVIDER;
   delete process.env.LLM_BASE_URL;
 });
