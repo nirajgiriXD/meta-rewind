@@ -284,7 +284,7 @@ export class Store {
     return Math.min(lo, Math.max(0, msgs.length - 1));
   }
 
-  search(q: string, opts: { threadId?: string; app?: ChatApp; limit?: number } = {}): { total: number; hits: SearchHit[] } {
+  search(q: string, opts: { threadId?: string; app?: ChatApp; sender?: string; limit?: number } = {}): { total: number; hits: SearchHit[] } {
     const needle = q.toLowerCase().trim();
     const hits: SearchHit[] = [];
     let total = 0;
@@ -294,7 +294,7 @@ export class Store {
       if (opts.threadId && t.summary.id !== opts.threadId) continue;
       if (opts.app && t.summary.app !== opts.app) continue;
       for (let i = t.lower.length - 1; i >= 0; i--) {
-        if (t.lower[i].includes(needle)) {
+        if (t.lower[i].includes(needle) && (!opts.sender || t.messages[i].sender === opts.sender)) {
           total++;
           if (hits.length < limit) hits.push({ threadId: t.summary.id, app: t.summary.app, threadTitle: t.summary.title, index: i, message: t.messages[i] });
         }

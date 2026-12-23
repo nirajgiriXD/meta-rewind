@@ -7,7 +7,7 @@ import { Avatar } from '../components/Avatar.tsx';
 import { Empty, Spinner } from '../components/Spinner.tsx';
 import { FacebookMark, InstagramMark, MessengerMark } from '../components/Marks.tsx';
 import { MediaThumb } from '../components/MediaThumb.tsx';
-import { Highlight, matchedText } from '../messenger/ChatInfo.tsx';
+import { Highlight, matchedText } from '../messenger/ChatSearch.tsx';
 import { fullDate, fullDateTime, plural } from '../util.ts';
 
 type Scope = 'all' | 'messenger' | 'instagram' | 'posts' | 'people';

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowUp, Check, ChevronDown, Copy, MessageCircleQuestionMark, Pencil, RotateCw, Sparkles, Square, SquarePen, Trash2, X } from 'lucide-react';
+import { ArrowUp, Check, ChevronDown, Copy, MessageCircleQuestionMark, Pencil, RotateCw, Sparkles, Square, SquarePen, Trash2 } from 'lucide-react';
 import type { ThreadSummary } from '../../server/types.ts';
 import type { AskSource, AskTurn, SimStatus } from '../../server/sim/types.ts';
 import { ask } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
 import { fullDate } from '../util.ts';
 import { AiLine, readEvents } from './SimChat.tsx';
+import { PanelHead, panelJump } from './PanelHead.tsx';
 import { useSaved } from '../saved.ts';
 import type { SavedAsk } from '../../server/saved.ts';
 import '../styles/sim.css';
@@ -232,28 +233,20 @@ export function ChatAsk({ thread, onJump, onClose }: { thread: ThreadSummary; on
     setItems((xs) => xs.filter((_, k) => k !== i));
   };
 
-  // On a phone the panel covers the chat: close it to show the message.
-  const jump = (i: number) => {
-    onJump(i);
-    if (window.matchMedia('(max-width: 900px)').matches) onClose();
-  };
-
+  const jump = panelJump(onJump, onClose);
   const off = status?.ok === false;
   const who = thread.isGroup ? thread.title : (others[0] ?? thread.title).split(/\s+/)[0];
   const send = () => askNow(draft.trim());
   return (
-    <aside className="chat-info ask">
-      <header className="ask-head">
-        <span className="ask-badge"><MessageCircleQuestionMark size={17} /></span>
-        <span className="ask-head-text">
-          <h2>Ask about this chat</h2>
-          <small>
-            {!status ? 'Looking for a local AI…' : off ? 'No local AI found' : <><span className="sim-dot" /> {status.model ?? status.provider} · on this computer</>}
-          </small>
-        </span>
+    <aside className="chat-info panel ask" aria-label="Ask about this chat">
+      <PanelHead
+        icon={<MessageCircleQuestionMark size={17} />}
+        title="Ask about this chat"
+        sub={!status ? 'Looking for a local AI…' : off ? 'No local AI found' : <><span className="sim-dot" /> {status.model ?? status.provider} · on this computer</>}
+        onClose={onClose}
+      >
         <button className="panel-btn" onClick={clear} title="New questions (clears these)" aria-label="New questions" disabled={!items.length}><SquarePen size={16} /></button>
-        <button className="panel-btn" onClick={onClose} title="Close" aria-label="Close"><X size={18} /></button>
-      </header>
+      </PanelHead>
       <div className="ask-scroll" ref={scroller}>
         {!ready && <div className="sim-reading ask-step"><span className="spinner sim-spin" aria-hidden /> Loading…</div>}
         {ready && !items.length && (

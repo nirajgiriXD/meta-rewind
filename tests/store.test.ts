@@ -65,6 +65,9 @@ test('reads profiles, posts and people from JSON pages', () => {
 
 test('searches messages, posts and people', () => {
   assert.equal(store.search('lake').total, 1);
+  const [hit] = store.search('lake').hits;
+  assert.equal(store.search('lake', { sender: hit.message.sender }).total, 1);
+  assert.equal(store.search('lake', { sender: 'Someone Else' }).total, 0);
   assert.deepEqual(store.searchArchive('pokhara').map((h) => h.kind), ['fb-post']);
   assert.deepEqual(store.searchArchive('bob').map((h) => h.kind), ['friend']);
 });

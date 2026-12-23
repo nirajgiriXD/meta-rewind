@@ -1,122 +1,165 @@
-import { useContext, useEffect, useState } from 'react';
-import { FileText, Lock, X } from 'lucide-react';
-import type { SearchHit, ThreadMediaItem, ThreadSummary } from '../../server/types.ts';
-import { get, useApi } from '../api.ts';
+import { useContext, useMemo, useState, type ReactNode } from 'react';
+import { CalendarDays, ChevronDown, ChevronRight, FileText, Image, Info, Lock, MessageCircle, Mic } from 'lucide-react';
+import type { ThreadMediaItem, ThreadSummary } from '../../server/types.ts';
+import { useApi } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
 import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
-import { fullDate, fullDateTime, plural, shortWhen } from '../util.ts';
+import { fullDate, fullDateTime, monthYear, plural } from '../util.ts';
 import { ChatGalleryContext } from './ChatGallery.tsx';
 import { MediaThumb } from '../components/MediaThumb.tsx';
+import { PanelHead, panelJump } from './PanelHead.tsx';
+
+const PICS = 90; // photos shown at first, and added by each "Show more"
+const FILES = 30;
+const MEMBERS = 6;
+
+type Tab = 'media' | 'files' | 'voice';
+
+/** Items under the month they are from, in the order given. */
+export function byMonth<T>(items: T[], timeOf: (x: T) => number): { month: string; items: T[] }[] {
+  const out: { month: string; items: T[] }[] = [];
+  for (const x of items) {
+    const month = monthYear(timeOf(x));
+    if (out.at(-1)?.month === month) out.at(-1)!.items.push(x);
+    else out.push({ month, items: [x] });
+  }
+  return out;
+}
+
+const SOURCES = { facebook: 'Facebook', e2ee: 'Encrypted chats', instagram: 'Instagram' };
 
 export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; onJump: (i: number) => void; onClose: () => void }) {
   const isMe = useIsMe();
-  const { data: media } = useApi<ThreadMediaItem[]>(`/api/threads/${thread.id}/media`);
-  const [tab, setTab] = useState<'media' | 'files'>('media');
+  const { data: media, error } = useApi<ThreadMediaItem[]>(`/api/threads/${thread.id}/media`);
+  const [picked, setPicked] = useState<Tab | null>(null);
+  const [shown, setShown] = useState(1); // how many times "Show more" was pressed, plus one
+  const [allMembers, setAllMembers] = useState(false);
   const openGallery = useContext(ChatGalleryContext);
+  const jump = panelJump(onJump, onClose);
   const others = thread.participants.filter((p) => !isMe(p));
-  const pics = (media ?? []).filter((m) => m.media.kind === 'image' || m.media.kind === 'video' || m.media.kind === 'gif');
-  const files = (media ?? []).filter((m) => m.media.kind === 'file' || m.media.kind === 'audio');
+
+  const lists = useMemo(() => {
+    const of = (...kinds: string[]) => (media ?? []).filter((m) => kinds.includes(m.media.kind));
+    return { media: of('image', 'video', 'gif'), files: of('file'), voice: of('audio') };
+  }, [media]);
+  // Opens on the first tab with something in it.
+  const tab = picked ?? (['media', 'files', 'voice'] as const).find((t) => lists[t].length) ?? 'media';
+  const limit = (tab === 'media' ? PICS : FILES) * shown;
+  const items = lists[tab].slice(0, limit);
+  const left = lists[tab].length - items.length;
+  const members = allMembers ? thread.participants : thread.participants.slice(0, MEMBERS);
+
+  const tabs: { id: Tab; label: string; icon: ReactNode; none: string }[] = [
+    { id: 'media', label: 'Media', icon: <Image size={15} />, none: 'No photos or videos in this chat.' },
+    { id: 'files', label: 'Files', icon: <FileText size={15} />, none: 'No files in this chat.' },
+    { id: 'voice', label: 'Voice', icon: <Mic size={15} />, none: 'No voice messages in this chat.' },
+  ];
+  const facts = [
+    ...(thread.firstTime ? [{ icon: <CalendarDays size={17} />, label: 'First message', value: fullDate(thread.firstTime), at: 0 }] : []),
+    ...(thread.lastTime ? [{ icon: <MessageCircle size={17} />, label: 'Latest message', value: fullDate(thread.lastTime), at: thread.messageCount - 1 }] : []),
+  ];
 
   return (
-    <aside className="chat-info">
-      <button className="panel-close" onClick={onClose} title="Close"><X size={18} /></button>
-      <div className="chat-info-top">
-        {thread.photo ? <Avatar name={thread.title} src={thread.photo} size={80} /> : thread.isGroup ? <GroupAvatar names={others} size={80} /> : <Avatar name={thread.title} size={80} />}
-        <strong>{thread.title}</strong>
-        <small>{plural(thread.messageCount, 'message')}</small>
-        {thread.firstTime && thread.lastTime && <small>{fullDate(thread.firstTime)} – {fullDate(thread.lastTime)}</small>}
-        {thread.sources.includes('e2ee') && <span className="e2ee-badge"><Lock size={12} /> Includes end-to-end encrypted messages</span>}
-      </div>
-
-      {thread.isGroup && (
-        <details className="info-section" open={others.length <= 8}>
-          <summary>Chat members ({thread.participants.length})</summary>
-          <ul className="member-list">
-            {thread.participants.map((p) => (
-              <li key={p}><Avatar name={p} size={32} /> {p}{isMe(p) ? ' (you)' : ''}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-
-      <div className="info-section">
-        <div className="seg">
-          <button className={tab === 'media' ? 'on' : ''} onClick={() => setTab('media')}>Media ({pics.length})</button>
-          <button className={tab === 'files' ? 'on' : ''} onClick={() => setTab('files')}>Files & voice ({files.length})</button>
-        </div>
-        {tab === 'media' ? (
-          <div className="info-media">
-            {pics.slice(0, 300).map((m, i) => (
-              <button key={m.media.url + i} onClick={() => openGallery?.(m.media.url)} title={fullDateTime(m.time)}>
-                <MediaThumb media={m.media} />
-              </button>
-            ))}
-            {!pics.length && <p className="muted">No photos or videos.</p>}
+    <aside className="chat-info panel" aria-label="Chat info">
+      <PanelHead icon={<Info size={17} />} title="Chat info" sub={thread.isGroup ? 'Group chat' : 'Private chat'} onClose={onClose} />
+      <div className="panel-scroll">
+        <div className="info-hero">
+          {thread.photo ? <Avatar name={thread.title} src={thread.photo} size={84} /> : thread.isGroup ? <GroupAvatar names={others} size={84} /> : <Avatar name={thread.title} size={84} />}
+          <h3>{thread.title}</h3>
+          <div className="info-tags">
+            {thread.sources.map((s) => <span key={s}>{s === 'e2ee' && <Lock size={11} />}{SOURCES[s]}</span>)}
           </div>
-        ) : (
-          <ul className="info-files">
-            {files.map((m, i) => (
-              <li key={m.media.url + i}>
-                {m.media.kind === 'audio' ? <audio src={m.media.url} controls preload="none" /> : <a href={m.media.url} target="_blank" rel="noreferrer"><FileText size={16} /> {m.media.name}</a>}
-                <button className="link-btn" onClick={() => onJump(m.index)}>{m.sender.split(' ')[0]} · {shortWhen(m.time)}</button>
+        </div>
+
+        <dl className="info-stats">
+          <div><dt>Messages</dt><dd>{thread.messageCount.toLocaleString()}</dd></div>
+          <div><dt>Media</dt><dd>{media ? lists.media.length.toLocaleString() : '–'}</dd></div>
+          <div><dt>Files &amp; voice</dt><dd>{media ? (lists.files.length + lists.voice.length).toLocaleString() : '–'}</dd></div>
+        </dl>
+
+        {!!facts.length && thread.messageCount > 0 && (
+          <ul className="info-card">
+            {facts.map((f) => (
+              <li key={f.label}>
+                <button onClick={() => jump(f.at)} title={`Go to the ${f.label.toLowerCase()}`}>
+                  <span className="info-card-icon">{f.icon}</span>
+                  <span className="info-card-text"><small>{f.label}</small><strong>{f.value}</strong></span>
+                  <ChevronRight size={17} className="info-go" aria-hidden />
+                </button>
               </li>
             ))}
-            {!files.length && <p className="muted">No files or voice messages.</p>}
           </ul>
         )}
+
+        {thread.isGroup && (
+          <section className="info-section">
+            <h4>Members <span>{thread.participants.length}</span></h4>
+            <ul className="info-members">
+              {members.map((p) => (
+                <li key={p}><Avatar name={p} size={34} /><span title={p}>{p}</span>{isMe(p) && <em>You</em>}</li>
+              ))}
+            </ul>
+            {thread.participants.length > MEMBERS && (
+              <button className="panel-more" onClick={() => setAllMembers((v) => !v)} aria-expanded={allMembers}>
+                {allMembers ? 'Show fewer' : `Show all ${thread.participants.length}`}
+                <ChevronDown size={15} className={allMembers ? 'up' : ''} />
+              </button>
+            )}
+          </section>
+        )}
+
+        <section className="info-section">
+          <h4>Shared in this chat</h4>
+          <div className="info-tabs" role="tablist">
+            {tabs.map((t) => (
+              <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => { setPicked(t.id); setShown(1); }}>
+                {t.icon} {t.label} {media && <span>{lists[t.id].length.toLocaleString()}</span>}
+              </button>
+            ))}
+          </div>
+          {error ? (
+            <p className="panel-error">{error}</p>
+          ) : !media ? (
+            <div className="info-grid loading" aria-label="Loading">{Array.from({ length: 9 }, (_, i) => <span key={i} />)}</div>
+          ) : !items.length ? (
+            <p className="info-none">{tabs.find((t) => t.id === tab)!.none}</p>
+          ) : (
+            byMonth(items, (m) => m.time).map((g, k) => (
+              <div key={`${g.month}:${k}`} className="info-month">
+                <h5>{g.month}</h5>
+                {tab === 'media' ? (
+                  <div className="info-grid">
+                    {g.items.map((m, i) => (
+                      <button key={m.media.url + i} onClick={() => openGallery?.(m.media.url)} title={`${m.sender} · ${fullDateTime(m.time)}`} aria-label={`Photo or video from ${m.sender}, ${fullDateTime(m.time)}`}>
+                        <MediaThumb media={m.media} />
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <ul className="info-files">
+                    {g.items.map((m, i) => (
+                      <li key={m.media.url + i}>
+                        {tab === 'voice' ? (
+                          <audio src={m.media.url} controls preload="none" />
+                        ) : (
+                          <a href={m.media.url} target="_blank" rel="noreferrer" title={m.media.name}>
+                            <span className="info-card-icon"><FileText size={17} /></span>
+                            <strong>{m.media.name ?? 'File'}</strong>
+                          </a>
+                        )}
+                        <button onClick={() => jump(m.index)} title="Show in the chat">
+                          <span>{m.sender} · {fullDate(m.time)}</span> <ChevronRight size={14} aria-hidden />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            ))
+          )}
+          {left > 0 && <button className="panel-more" onClick={() => setShown((n) => n + 1)}>Show more <span>{plural(left, tab === 'media' ? 'item' : tab === 'files' ? 'file' : 'recording')} left</span></button>}
+        </section>
       </div>
     </aside>
-  );
-}
-
-export function ChatSearch({ thread, onJump, onClose }: { thread: ThreadSummary; onJump: (i: number) => void; onClose: () => void }) {
-  const [q, setQ] = useState('');
-  const [res, setRes] = useState<{ total: number; hits: SearchHit[] } | null>(null);
-  useEffect(() => {
-    if (q.trim().length < 2) return setRes(null);
-    const t = setTimeout(() => get<{ total: number; hits: SearchHit[] }>(`/api/search?thread=${thread.id}&q=${encodeURIComponent(q.trim())}&limit=300`).then(setRes), 200);
-    return () => clearTimeout(t);
-  }, [q, thread.id]);
-  return (
-    <aside className="chat-info">
-      <button className="panel-close" onClick={onClose} title="Close"><X size={18} /></button>
-      <h2 className="panel-title">Search in conversation</h2>
-      <input className="panel-input" autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search…" />
-      {res && <p className="muted">{plural(res.total, 'result')}</p>}
-      <ul className="search-hits">
-        {res?.hits.map((h) => (
-          <li key={h.message.id}>
-            <button onClick={() => onJump(h.index)}>
-              <Avatar name={h.message.sender} size={32} />
-              <span>
-                <strong>{h.message.sender}</strong> <small>{fullDate(h.message.time)}</small>
-                <Highlight text={matchedText(h.message, q)} q={q} />
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </aside>
-  );
-}
-
-/** The part of a message that matched a search: its text, or the shared post's title, caption or link. */
-export function matchedText(m: SearchHit['message'], q: string): string {
-  const n = q.toLowerCase().trim();
-  const parts = [m.text, m.share?.title, m.share?.text, m.share?.url].filter(Boolean) as string[];
-  return parts.find((p) => p.toLowerCase().includes(n)) ?? parts[0] ?? '';
-}
-
-export function Highlight({ text, q }: { text: string; q: string }) {
-  const i = text.toLowerCase().indexOf(q.toLowerCase().trim());
-  if (i < 0 || !q.trim()) return <span className="hit-text">{text.slice(0, 140)}</span>;
-  const start = Math.max(0, i - 50);
-  return (
-    <span className="hit-text">
-      {start > 0 && '…'}
-      {text.slice(start, i)}
-      <mark>{text.slice(i, i + q.trim().length)}</mark>
-      {text.slice(i + q.trim().length, i + 120)}
-    </span>
   );
 }
