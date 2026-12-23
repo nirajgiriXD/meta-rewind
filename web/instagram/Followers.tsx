@@ -4,15 +4,15 @@ import { Search } from 'lucide-react';
 import type { Person } from '../../server/types.ts';
 import { useApi } from '../api.ts';
 import { Avatar } from '../components/Avatar.tsx';
-import { Spinner } from '../components/Spinner.tsx';
+import { Waiting } from '../components/Spinner.tsx';
 import { fullDate } from '../util.ts';
 
 export default function Followers() {
   const [params, setParams] = useSearchParams();
   const tab = params.get('tab') === 'following' ? 'following' : params.get('tab') === 'notback' ? 'notback' : 'followers';
-  const { data } = useApi<{ followers: Person[]; following: Person[] }>('/api/instagram/followers');
+  const { data, error } = useApi<{ followers: Person[]; following: Person[] }>('/api/instagram/followers');
   const [q, setQ] = useState('');
-  if (!data) return <Spinner />;
+  if (!data) return <Waiting error={error} />;
   const followerSet = new Set(data.followers.map((f) => f.name));
   const notBack = data.following.filter((f) => !followerSet.has(f.name));
   const list = (tab === 'followers' ? data.followers : tab === 'following' ? data.following : notBack).filter((p) => p.name.toLowerCase().includes(q.toLowerCase()));

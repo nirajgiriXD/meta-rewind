@@ -4,7 +4,7 @@ import { CalendarDays, CalendarHeart, ChevronLeft, ChevronRight, Image, UserPlus
 import type { Memory } from '../../server/types.ts';
 import { useApi } from '../api.ts';
 import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
-import { Empty, Spinner } from '../components/Spinner.tsx';
+import { Empty, Waiting } from '../components/Spinner.tsx';
 import { FacebookMark, InstagramMark, MessengerMark } from '../components/Marks.tsx';
 import { useIsMe } from '../owner.tsx';
 import { plural, thumb, time, yearsAgo } from '../util.ts';
@@ -26,7 +26,7 @@ export default function Memories() {
   const isToday = isoDay(date) === today;
   const month = date.getMonth() + 1;
   const day = date.getDate();
-  const { data, loading } = useApi<Memory[]>(`/api/memories?month=${month}&day=${day}`);
+  const { data, error } = useApi<Memory[]>(`/api/memories?month=${month}&day=${day}`);
   const { hash } = useLocation();
   const picker = useRef<HTMLInputElement>(null);
 
@@ -78,7 +78,7 @@ export default function Memories() {
         )}
       </header>
 
-      {loading && <Spinner />}
+      {!data && <Waiting error={error} />}
       {data && !data.length && (
         <Empty title="Nothing on this day">No posts, photos, friends or chats on {date.toLocaleDateString(undefined, { month: 'long', day: 'numeric' })}. Try another day.</Empty>
       )}

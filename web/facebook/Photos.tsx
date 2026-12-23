@@ -4,15 +4,15 @@ import { ArrowLeft } from 'lucide-react';
 import type { Album } from '../../server/types.ts';
 import { useApi } from '../api.ts';
 import { Lightbox } from '../components/Lightbox.tsx';
-import { Empty, Spinner } from '../components/Spinner.tsx';
+import { Empty, Waiting } from '../components/Spinner.tsx';
 import { fullDateTime, plural, thumb } from '../util.ts';
 import { MediaThumb } from '../components/MediaThumb.tsx';
 
 export default function Photos() {
   const { albumId } = useParams();
-  const { data: albums } = useApi<Album[]>('/api/facebook/albums');
+  const { data: albums, error } = useApi<Album[]>('/api/facebook/albums');
   const [box, setBox] = useState<number | null>(null);
-  if (!albums) return <Spinner />;
+  if (!albums) return <Waiting error={error} />;
   const album = albums.find((a) => a.id === albumId);
 
   if (album) {

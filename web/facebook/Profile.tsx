@@ -3,7 +3,7 @@ import { Briefcase, Clock, GraduationCap, Heart, Home, MapPin } from 'lucide-rea
 import type { Album, FbFriends, FbProfile, Post } from '../../server/types.ts';
 import { useApi } from '../api.ts';
 import { Avatar } from '../components/Avatar.tsx';
-import { Empty, Spinner } from '../components/Spinner.tsx';
+import { Empty, Waiting } from '../components/Spinner.tsx';
 import { plural } from '../util.ts';
 import { PostCard } from './PostCard.tsx';
 import { MediaThumb } from '../components/MediaThumb.tsx';
@@ -26,11 +26,11 @@ export function Intro({ profile }: { profile: FbProfile }) {
 }
 
 export default function Profile({ tab, children }: { tab: 'posts' | 'about' | 'friends' | 'photos'; children?: React.ReactNode }) {
-  const { data: profile } = useApi<FbProfile>('/api/facebook/profile');
-  const { data: posts } = useApi<Post[]>(tab === 'posts' ? '/api/facebook/posts' : null);
+  const { data: profile, error } = useApi<FbProfile>('/api/facebook/profile');
+  const { data: posts, error: postsError } = useApi<Post[]>(tab === 'posts' ? '/api/facebook/posts' : null);
   const { data: albums } = useApi<Album[]>(tab === 'posts' ? '/api/facebook/albums' : null);
   const { data: friends } = useApi<FbFriends>(tab === 'posts' ? '/api/facebook/friends' : null);
-  if (!profile) return <Spinner />;
+  if (!profile) return <Waiting error={error} />;
   const photos = (albums ?? []).flatMap((a) => a.photos).slice(0, 9);
 
   return (
@@ -74,6 +74,7 @@ export default function Profile({ tab, children }: { tab: 'posts' | 'about' | 'f
             </div>
           </div>
           <div className="fb-col-right">
+            {!posts && <Waiting error={postsError} />}
             {posts?.map((p) => <PostCard key={p.id} post={p} name={profile.name} avatar={profile.avatar} />)}
             {posts && !posts.length && <Empty title="No posts in this export" />}
           </div>

@@ -3,7 +3,7 @@ import { Search } from 'lucide-react';
 import type { FbFriends, Person } from '../../server/types.ts';
 import { useApi } from '../api.ts';
 import { Avatar } from '../components/Avatar.tsx';
-import { Spinner } from '../components/Spinner.tsx';
+import { Waiting } from '../components/Spinner.tsx';
 import { fullDate, plural } from '../util.ts';
 
 const TABS: { key: keyof FbFriends; label: string; verb: string }[] = [
@@ -15,10 +15,10 @@ const TABS: { key: keyof FbFriends; label: string; verb: string }[] = [
 ];
 
 export default function Friends() {
-  const { data } = useApi<FbFriends>('/api/facebook/friends');
+  const { data, error } = useApi<FbFriends>('/api/facebook/friends');
   const [tab, setTab] = useState<keyof FbFriends>('friends');
   const [q, setQ] = useState('');
-  if (!data) return <Spinner />;
+  if (!data) return <Waiting error={error} />;
   const t = TABS.find((x) => x.key === tab)!;
   const list: Person[] = data[tab].filter((p) => p.name.toLowerCase().includes(q.toLowerCase()));
   return (

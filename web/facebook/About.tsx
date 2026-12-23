@@ -1,11 +1,11 @@
 import type { FbProfile } from '../../server/types.ts';
 import { useApi } from '../api.ts';
-import { Spinner } from '../components/Spinner.tsx';
+import { Waiting } from '../components/Spinner.tsx';
 import { Intro } from './Profile.tsx';
 
 export default function About() {
-  const { data: profile } = useApi<FbProfile>('/api/facebook/profile');
-  if (!profile) return <Spinner />;
+  const { data: profile, error } = useApi<FbProfile>('/api/facebook/profile');
+  if (!profile) return <Waiting error={error} />;
   return (
     <div className="fb-about">
       <Intro profile={profile} />

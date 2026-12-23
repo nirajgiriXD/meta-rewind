@@ -29,6 +29,7 @@ export default function SearchPage() {
   const [res, setRes] = useState<{ total: number; hits: SearchHit[] } | null>(null);
   const [archive, setArchive] = useState<ArchiveHit[] | null>(null);
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const scope = (SCOPES.find((s) => s.id === params.get('in'))?.id ?? 'all') as Scope;
   const setScope = (s: Scope) => setParams({ ...(q ? { q } : {}), ...(s !== 'all' ? { in: s } : {}) }, { replace: true });
   const wantsMessages = scope === 'all' || scope === 'messenger' || scope === 'instagram';
@@ -39,10 +40,12 @@ export default function SearchPage() {
     if (!q.trim()) {
       setRes(null);
       setArchive(null);
+      setError(null);
       return;
     }
     let live = true;
     setBusy(true);
+    setError(null);
     const app = scope === 'messenger' || scope === 'instagram' ? `&app=${scope}` : '';
     Promise.all([
       wantsMessages ? get<{ total: number; hits: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}&limit=500${app}`) : null,
@@ -53,6 +56,12 @@ export default function SearchPage() {
         setRes(m);
         setArchive(a);
       })
+      .catch((e: Error) => {
+        if (!live) return;
+        setRes(null);
+        setArchive(null);
+        setError(e.message);
+      })
       .finally(() => live && setBusy(false));
     return () => {
       live = false;
@@ -61,7 +70,7 @@ export default function SearchPage() {
 
   const posts = (archive ?? []).filter((h) => h.group === 'posts' && scope !== 'people');
   const people = (archive ?? []).filter((h) => h.group === 'people' && scope !== 'posts');
-  const nothing = !busy && !!q.trim() && !(res?.hits.length || posts.length || people.length);
+  const nothing = !busy && !error && !!q.trim() && !(res?.hits.length || posts.length || people.length);
 
   return (
     <div className="page">
@@ -78,6 +87,7 @@ export default function SearchPage() {
         </div>
       </header>
       {busy && <Spinner />}
+      {!busy && error && <Empty title="Could not search">{error}</Empty>}
       {!busy && !!posts.length && (
         <ArchiveSection title="Posts & photos" hits={posts} q={q} more={scope === 'all' ? () => setScope('posts') : undefined} />
       )}

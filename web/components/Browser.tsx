@@ -4,7 +4,7 @@ import { ChevronRight, FileText, Folder, Search } from 'lucide-react';
 import type { BrowseNode, Entry, PageData, Platform } from '../../server/types.ts';
 import { get, useApi } from '../api.ts';
 import { Lightbox } from './Lightbox.tsx';
-import { Empty, Spinner } from './Spinner.tsx';
+import { Empty, ErrorBox, Spinner, Waiting } from './Spinner.tsx';
 import { fullDateTime, plural } from '../util.ts';
 import '../styles/browser.css';
 import { MediaThumb } from './MediaThumb.tsx';
@@ -75,11 +75,14 @@ function EntryCard({ e }: { e: Entry }) {
   );
 }
 
+const pageUrl = (path: string, offset: number, q: string) =>
+  `/api/page?path=${encodeURIComponent(path)}&offset=${offset}&limit=${PAGE}${q ? `&q=${encodeURIComponent(q)}` : ''}`;
+
 function PageView({ path }: { path: string }) {
   const [q, setQ] = useState('');
   const [query, setQuery] = useState('');
-  const [data, setData] = useState<PageData | null>(null);
-  const [more, setMore] = useState<Entry[]>([]);
+  // The entries on screen, with the filter they belong to. They stay until the new ones are here.
+  const [shown, setShown] = useState<{ q: string; page: PageData; entries: Entry[] } | null>(null);
   const [error, setError] = useState<string>();
 
   useEffect(() => {
@@ -88,15 +91,27 @@ function PageView({ path }: { path: string }) {
   }, [q]);
 
   useEffect(() => {
-    setData(null);
-    setMore([]);
+    let live = true;
     setError(undefined);
-    get<PageData>(`/api/page?path=${encodeURIComponent(path)}&limit=${PAGE}${query ? `&q=${encodeURIComponent(query)}` : ''}`).then(setData, (e: Error) => setError(e.message));
+    get<PageData>(pageUrl(path, 0, query)).then(
+      (page) => live && setShown({ q: query, page, entries: page.entries }),
+      (e: Error) => live && setError(e.message),
+    );
+    return () => {
+      live = false;
+    };
   }, [path, query]);
 
-  if (error) return <Empty title="Could not open this page">{error}</Empty>;
-  if (!data) return <Spinner />;
-  const entries = [...data.entries, ...more];
+  if (!shown) return error ? <Empty title="Could not open this page">{error}</Empty> : <Spinner />;
+  const { page: data, entries } = shown;
+  const showMore = () => {
+    setError(undefined);
+    get<PageData>(pageUrl(path, entries.length, shown.q)).then(
+      // Nothing is added when the filter changed, or a second click already added these.
+      (p) => setShown((s) => (s && s.q === shown.q && s.entries.length === p.offset ? { ...s, entries: [...s.entries, ...p.entries] } : s)),
+      (e: Error) => setError(e.message),
+    );
+  };
   return (
     <div className="page-view">
       <header className="page-head">
@@ -109,12 +124,11 @@ function PageView({ path }: { path: string }) {
       <p className="muted">{plural(data.total, 'item')}</p>
       {entries.map((e, i) => <EntryCard key={i} e={e} />)}
       {!entries.length && <Empty title="Nothing here" />}
+      {error && <ErrorBox error={error} />}
       {entries.length < data.total && (
         <button
           className="load-more"
-          onClick={() =>
-            get<PageData>(`/api/page?path=${encodeURIComponent(path)}&offset=${entries.length}&limit=${PAGE}${query ? `&q=${encodeURIComponent(query)}` : ''}`).then((p) => setMore((m) => [...m, ...p.entries]))
-          }
+          onClick={showMore}
         >
           Show more ({(data.total - entries.length).toLocaleString()} left)
         </button>
@@ -148,7 +162,8 @@ export function Browser({ platforms, base, title, theme }: { platforms: Platform
       <aside className="browser-tree">
         <h2>{title}</h2>
         <label className="page-search"><Search size={14} /><input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Find a page" /></label>
-        {!a.data && <Spinner />}
+        {!a.data && <Waiting error={a.error} />}
+        {b.error && <ErrorBox error={b.error} />}
         {filtered.map((n) => <TreeNode key={(n.path ?? n.name) + filter} node={n} base={base} active={active} depth={0} />)}
       </aside>
       <section className="browser-main">

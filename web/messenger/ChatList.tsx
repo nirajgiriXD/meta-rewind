@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { Virtuoso } from 'react-virtuoso';
 import { Lock, Search } from 'lucide-react';
 import type { ChatApp, ThreadFilter, ThreadPage, ThreadSummary } from '../../server/types.ts';
+import { ask } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
 import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
 import { Spinner } from '../components/Spinner.tsx';
@@ -27,6 +28,7 @@ export function ChatList({ app, activeId, base, title }: { app: ChatApp; activeI
   const [items, setItems] = useState<ThreadSummary[]>([]);
   const [total, setTotal] = useState<number | null>(null);
   const [counts, setCounts] = useState<ThreadPage['counts'] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const loading = useRef(false);
   const generation = useRef(0); // bumps when search or filter changes, so stale pages are ignored
 
@@ -41,13 +43,17 @@ export function ChatList({ app, activeId, base, title }: { app: ChatApp; activeI
       loading.current = true;
       const params = new URLSearchParams({ app, filter, offset: String(offset), limit: String(PAGE) });
       if (query) params.set('q', query);
-      return fetch(`/api/threads?${params}`)
-        .then((r) => r.json() as Promise<ThreadPage>)
+      setError(null);
+      ask(`/api/threads?${params}`)
+        .then(async (r) => (r.ok ? (r.json() as Promise<ThreadPage>) : Promise.reject(new Error((await r.json().catch(() => null))?.error ?? r.statusText))))
         .then((page) => {
           if (gen !== generation.current) return;
           setItems((prev) => (offset === 0 ? page.threads : [...prev, ...page.threads]));
           setTotal(page.total);
           setCounts(page.counts);
+        })
+        .catch((e: Error) => {
+          if (gen === generation.current) setError(e.message);
         })
         .finally(() => {
           if (gen === generation.current) loading.current = false;
@@ -69,6 +75,13 @@ export function ChatList({ app, activeId, base, title }: { app: ChatApp; activeI
     fetchPage(items.length);
   }, [fetchPage, items.length, total]);
 
+  const problem = error && (
+    <div className="chat-lost" role="alert">
+      <p>{error}</p>
+      <button onClick={() => fetchPage(items.length)}>Try again</button>
+    </div>
+  );
+
   return (
     <aside className="chat-list">
       <div className="chat-list-head">
@@ -85,7 +98,7 @@ export function ChatList({ app, activeId, base, title }: { app: ChatApp; activeI
       </div>
       <div className="chat-list-items">
         {total === null ? (
-          <Spinner />
+          problem || <Spinner />
         ) : !items.length ? (
           <p className="chat-list-none">No chats found.</p>
         ) : (
@@ -112,7 +125,7 @@ export function ChatList({ app, activeId, base, title }: { app: ChatApp; activeI
               );
             }}
             components={{
-              Footer: () => (total !== null && items.length < total ? <div className="chat-list-more"><Spinner /></div> : <div style={{ height: 72 }} />),
+              Footer: () => (total !== null && items.length < total ? <div className="chat-list-more">{problem || <Spinner />}</div> : <div style={{ height: 72 }} />),
             }}
           />
         )}

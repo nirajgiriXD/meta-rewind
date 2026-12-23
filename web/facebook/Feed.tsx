@@ -1,15 +1,15 @@
 import type { FbProfile, Post } from '../../server/types.ts';
 import { useApi } from '../api.ts';
-import { Spinner } from '../components/Spinner.tsx';
+import { Waiting } from '../components/Spinner.tsx';
 import { fullDate } from '../util.ts';
 import { PostCard } from './PostCard.tsx';
 import { FbSidebar } from './FbSidebar.tsx';
 
 /** The home feed: your own posts, newest first. */
 export default function Feed() {
-  const { data: profile } = useApi<FbProfile>('/api/facebook/profile');
-  const { data: posts } = useApi<Post[]>('/api/facebook/posts');
-  if (!profile || !posts) return <Spinner />;
+  const { data: profile, error } = useApi<FbProfile>('/api/facebook/profile');
+  const { data: posts, error: postsError } = useApi<Post[]>('/api/facebook/posts');
+  if (!profile || !posts) return <Waiting error={error ?? postsError} />;
   return (
     <div className="fb-feed">
       <FbSidebar profile={profile} />

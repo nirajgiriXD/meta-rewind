@@ -16,6 +16,11 @@ export function Empty({ title, children }: { title: string; children?: React.Rea
   );
 }
 
+/** While a page loads: a spinner, or what went wrong. */
+export function Waiting({ error }: { error?: string }) {
+  return error ? <ErrorBox error={error} /> : <Spinner />;
+}
+
 export function ErrorBox({ error }: { error: string }) {
   return <div className="error-box">Something went wrong: {error}</div>;
 }
