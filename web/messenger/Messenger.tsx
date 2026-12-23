@@ -42,7 +42,9 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
   const { data: active, error: activeError } = useApi<ThreadSummary>(activeId ? `/api/threads/${activeId}` : null);
   const error = newestError ?? activeError;
   useEffect(() => {
-    if (threadId && active?.id === threadId && pref(lastKey) !== threadId) setPref(lastKey, threadId);
+    if (!threadId || active?.id !== threadId) return;
+    setLast(threadId);
+    if (pref(lastKey) !== threadId) setPref(lastKey, threadId);
   }, [threadId, active?.id, lastKey]);
   // The remembered chat is gone from the exports: forget it and open the most recent one.
   useEffect(() => {
