@@ -9,7 +9,7 @@ import { parsePage, type ParsedPage } from './parse/dyi-html.ts';
 import { parseJsonPage } from './parse/dyi-json.ts';
 import { parseE2eeThread, parseHtmlThread, parseJsonThread, type RawThread } from './parse/messages.ts';
 import { humanize, normName, shortId } from './util/text.ts';
-import { localDate, localParts, type Zone } from './util/time.ts';
+import { homeZone, localDate, localParts, type Zone } from './util/time.ts';
 import { ChatCache } from './chat-cache.ts';
 
 const THREAD_FOLDERS = new Set(['inbox', 'archived_threads', 'filtered_threads', 'message_requests', 'e2ee_cutover']);
@@ -502,15 +502,21 @@ export class Store {
 
   // ------------------------------------------------------------ overview + memories
 
+  /** The time zone that decides which calendar day something in this app belongs to. */
+  private zoneOf(app: ChatApp): Zone {
+    const of = (p: Source['platform']) => this.sources.find((s) => s.platform === p)?.zone;
+    // Instagram prints US Pacific time for everyone, so that zone says nothing about the owner.
+    const ig = app === 'instagram' ? of('instagram') : undefined;
+    if (ig && !(ig.kind === 'iana' && ig.name === 'America/Los_Angeles')) return ig;
+    return of('facebook') ?? of('messenger') ?? { kind: 'iana', name: homeZone() };
+  }
+
   private statsCache = new Map<number | null, Stats>();
 
   /** Chat activity for one year, or for all years when `year` is null. */
   stats(year: number | null): Stats {
     const cached = this.statsCache.get(year);
     if (cached) return cached;
-    const fallback: Zone = { kind: 'fixed', offsetMin: 0 };
-    const zoneOf = (app: ChatApp) => this.sources.find((s) => s.platform === (app === 'instagram' ? 'instagram' : 'facebook'))?.zone
-      ?? this.sources.find((s) => s.platform === 'messenger')?.zone ?? fallback;
     const totals: Stats['totals'] = { messages: 0, sent: 0, received: 0, chats: 0, photos: 0, videos: 0, voice: 0, calls: 0, activeDays: 0 };
     const perYear = new Map<number, Stats['perYear'][number]>();
     const hours = Array<number>(24).fill(0);
@@ -520,7 +526,7 @@ export class Store {
     let first: Stats['first'] = null;
 
     for (const t of this.threads.values()) {
-      const zone = zoneOf(t.summary.app);
+      const zone = this.zoneOf(t.summary.app);
       const base = t.summary.app === 'instagram' ? '/instagram/direct' : '/messenger';
       let inChat = 0;
       let sentInChat = 0;
@@ -568,7 +574,7 @@ export class Store {
         // Link to the chat that was busiest that day.
         const [topId] = [...d.top].sort((a, b) => b[1] - a[1])[0];
         const t = this.threads.get(topId)!;
-        const zone = zoneOf(t.summary.app);
+        const zone = this.zoneOf(t.summary.app);
         const index = t.messages.findIndex((m) => {
           const p = localParts(m.time, zone);
           return `${p.y}-${String(p.m).padStart(2, '0')}-${String(p.d).padStart(2, '0')}` === date;
@@ -627,30 +633,29 @@ export class Store {
 
   /** Everything that happened on a given month/day, in any year. */
   memories(month: number, day: number): Memory[] {
-    const fallback: Zone = { kind: 'fixed', offsetMin: 0 };
-    const zoneFor = (p: Source['platform']) => this.sources.find((s) => s.platform === p)?.zone ?? fallback;
-    const sameDay = (t: number | undefined, platform: Source['platform']) => {
+    const zones = { facebook: this.zoneOf('messenger'), instagram: this.zoneOf('instagram') };
+    const sameDay = (t: number | undefined, platform: keyof typeof zones) => {
       if (!t) return false;
-      const d = localDate(t, zoneFor(platform));
+      const d = localDate(t, zones[platform]);
       return d.m === month && d.d === day;
     };
     const out: Memory[] = [];
-    const year = (t: number) => localDate(t, zoneFor('facebook')).y;
+    const year = (t: number, platform: keyof typeof zones) => localDate(t, zones[platform]).y;
     if (this.sources.some((s) => s.platform === 'facebook')) {
       // A photo that is already inside one of the day's posts is shown with that post, not twice.
       const inPosts = new Set<string>();
       for (const p of this.fbPosts()) {
         if (!sameDay(p.time, 'facebook')) continue;
         for (const m of p.media) inPosts.add(m.url);
-        out.push({ year: year(p.time!), kind: 'post', title: p.title ?? 'Post', time: p.time!, media: p.media, text: p.text, link: '/facebook' });
+        out.push({ year: year(p.time!, 'facebook'), kind: 'post', title: p.title ?? 'Post', time: p.time!, media: p.media, text: p.text, link: '/facebook' });
       }
-      for (const a of this.fbAlbums()) for (const ph of a.photos) if (sameDay(ph.time, 'facebook') && !inPosts.has(ph.media.url)) out.push({ year: year(ph.time!), kind: 'photo', title: a.name, time: ph.time!, media: [ph.media], text: ph.description, link: `/facebook/photos/${a.id}` });
-      for (const f of this.fbFriends().friends) if (sameDay(f.time, 'facebook')) out.push({ year: year(f.time!), kind: 'friend', title: `You became friends with ${f.name}`, time: f.time!, media: [], link: '/facebook/friends', who: f.name });
+      for (const a of this.fbAlbums()) for (const ph of a.photos) if (sameDay(ph.time, 'facebook') && !inPosts.has(ph.media.url)) out.push({ year: year(ph.time!, 'facebook'), kind: 'photo', title: a.name, time: ph.time!, media: [ph.media], text: ph.description, link: `/facebook/photos/${a.id}` });
+      for (const f of this.fbFriends().friends) if (sameDay(f.time, 'facebook')) out.push({ year: year(f.time!, 'facebook'), kind: 'friend', title: `You became friends with ${f.name}`, time: f.time!, media: [], link: '/facebook/friends', who: f.name });
     }
     if (this.sources.some((s) => s.platform === 'instagram')) {
-      for (const p of this.igPosts()) if (sameDay(p.time, 'instagram')) out.push({ year: year(p.time!), kind: 'ig-post', title: 'Instagram post', time: p.time!, media: p.media, text: p.text, link: `/instagram/p/${p.id}` });
-      for (const s of this.igStories()) if (sameDay(s.time, 'instagram')) out.push({ year: year(s.time!), kind: 'story', title: 'Your story', time: s.time!, media: [s.media], text: s.caption, link: `/instagram/stories/${s.id}` });
-      for (const f of this.igFollowers()) if (sameDay(f.time, 'instagram')) out.push({ year: year(f.time!), kind: 'follower', title: `${f.name} started following you`, time: f.time!, media: [], link: '/instagram/followers', who: f.name });
+      for (const p of this.igPosts()) if (sameDay(p.time, 'instagram')) out.push({ year: year(p.time!, 'instagram'), kind: 'ig-post', title: 'Instagram post', time: p.time!, media: p.media, text: p.text, link: `/instagram/p/${p.id}` });
+      for (const s of this.igStories()) if (sameDay(s.time, 'instagram')) out.push({ year: year(s.time!, 'instagram'), kind: 'story', title: 'Your story', time: s.time!, media: [s.media], text: s.caption, link: `/instagram/stories/${s.id}` });
+      for (const f of this.igFollowers()) if (sameDay(f.time, 'instagram')) out.push({ year: year(f.time!, 'instagram'), kind: 'follower', title: `${f.name} started following you`, time: f.time!, media: [], link: '/instagram/followers', who: f.name });
     }
     // Chats: one memory per chat per year, pointing at the first message of that day.
     for (const t of this.threads.values()) {
@@ -658,7 +663,7 @@ export class Store {
       const seenYears = new Map<number, { index: number; count: number }>();
       t.messages.forEach((m, index) => {
         if (!sameDay(m.time, platform)) return;
-        const y = year(m.time);
+        const y = year(m.time, platform);
         const hit = seenYears.get(y);
         if (hit) hit.count++;
         else seenYears.set(y, { index, count: 1 });
