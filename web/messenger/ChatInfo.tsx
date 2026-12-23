@@ -1,5 +1,5 @@
 import { useContext, useMemo, useState, type ReactNode } from 'react';
-import { CalendarDays, ChevronDown, ChevronRight, FileText, Image, Info, Lock, MessageCircle, Mic } from 'lucide-react';
+import { CalendarDays, ChevronDown, ChevronRight, FileText, Image, Info, Lock, MessageCircle, Mic, Video } from 'lucide-react';
 import type { ThreadMediaItem, ThreadSummary } from '../../server/types.ts';
 import { useApi } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
@@ -9,11 +9,12 @@ import { ChatGalleryContext } from './ChatGallery.tsx';
 import { MediaThumb } from '../components/MediaThumb.tsx';
 import { PanelHead, panelJump } from './PanelHead.tsx';
 
-const PICS = 90; // photos shown at first, and added by each "Show more"
+const PICS = 90; // photos or videos shown at first, and added by each "Show more"
 const FILES = 30;
 const MEMBERS = 6;
 
-type Tab = 'media' | 'files' | 'voice';
+const TABS = ['photos', 'videos', 'files', 'voice'] as const;
+type Tab = (typeof TABS)[number];
 
 /** Items under the month they are from, in the order given. */
 export function byMonth<T>(items: T[], timeOf: (x: T) => number): { month: string; items: T[] }[] {
@@ -40,17 +41,19 @@ export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; o
 
   const lists = useMemo(() => {
     const of = (...kinds: string[]) => (media ?? []).filter((m) => kinds.includes(m.media.kind));
-    return { media: of('image', 'video', 'gif'), files: of('file'), voice: of('audio') };
+    return { photos: of('image', 'gif'), videos: of('video'), files: of('file'), voice: of('audio') };
   }, [media]);
   // Opens on the first tab with something in it.
-  const tab = picked ?? (['media', 'files', 'voice'] as const).find((t) => lists[t].length) ?? 'media';
-  const limit = (tab === 'media' ? PICS : FILES) * shown;
+  const tab = picked ?? TABS.find((t) => lists[t].length) ?? 'photos';
+  const pics = tab === 'photos' || tab === 'videos';
+  const limit = (pics ? PICS : FILES) * shown;
   const items = lists[tab].slice(0, limit);
   const left = lists[tab].length - items.length;
   const members = allMembers ? thread.participants : thread.participants.slice(0, MEMBERS);
 
   const tabs: { id: Tab; label: string; icon: ReactNode; none: string }[] = [
-    { id: 'media', label: 'Media', icon: <Image size={15} />, none: 'No photos or videos in this chat.' },
+    { id: 'photos', label: 'Photos', icon: <Image size={15} />, none: 'No photos in this chat.' },
+    { id: 'videos', label: 'Videos', icon: <Video size={15} />, none: 'No videos in this chat.' },
     { id: 'files', label: 'Files', icon: <FileText size={15} />, none: 'No files in this chat.' },
     { id: 'voice', label: 'Voice', icon: <Mic size={15} />, none: 'No voice messages in this chat.' },
   ];
@@ -73,7 +76,8 @@ export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; o
 
         <dl className="info-stats">
           <div><dt>Messages</dt><dd>{thread.messageCount.toLocaleString()}</dd></div>
-          <div><dt>Media</dt><dd>{media ? lists.media.length.toLocaleString() : '–'}</dd></div>
+          <div><dt>Photos</dt><dd>{media ? lists.photos.length.toLocaleString() : '–'}</dd></div>
+          <div><dt>Videos</dt><dd>{media ? lists.videos.length.toLocaleString() : '–'}</dd></div>
           <div><dt>Files &amp; voice</dt><dd>{media ? (lists.files.length + lists.voice.length).toLocaleString() : '–'}</dd></div>
         </dl>
 
@@ -112,7 +116,7 @@ export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; o
           <div className="info-tabs" role="tablist">
             {tabs.map((t) => (
               <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? 'on' : ''} onClick={() => { setPicked(t.id); setShown(1); }}>
-                {t.icon} {t.label} {media && <span>{lists[t.id].length.toLocaleString()}</span>}
+                <b>{t.icon} {t.label}</b> {media && <span>{lists[t.id].length.toLocaleString()}</span>}
               </button>
             ))}
           </div>
@@ -126,10 +130,10 @@ export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; o
             byMonth(items, (m) => m.time).map((g, k) => (
               <div key={`${g.month}:${k}`} className="info-month">
                 <h5>{g.month}</h5>
-                {tab === 'media' ? (
+                {pics ? (
                   <div className="info-grid">
                     {g.items.map((m, i) => (
-                      <button key={m.media.url + i} onClick={() => openGallery?.(m.media.url)} title={`${m.sender} · ${fullDateTime(m.time)}`} aria-label={`Photo or video from ${m.sender}, ${fullDateTime(m.time)}`}>
+                      <button key={m.media.url + i} onClick={() => openGallery?.(m.media.url)} title={`${m.sender} · ${fullDateTime(m.time)}`} aria-label={`${tab === 'videos' ? 'Video' : 'Photo'} from ${m.sender}, ${fullDateTime(m.time)}`}>
                         <MediaThumb media={m.media} />
                       </button>
                     ))}
@@ -156,7 +160,7 @@ export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; o
               </div>
             ))
           )}
-          {left > 0 && <button className="panel-more" onClick={() => setShown((n) => n + 1)}>Show more <span>{plural(left, tab === 'media' ? 'item' : tab === 'files' ? 'file' : 'recording')} left</span></button>}
+          {left > 0 && <button className="panel-more" onClick={() => setShown((n) => n + 1)}>Show more <span>{plural(left, tab === 'photos' ? 'photo' : tab === 'videos' ? 'video' : tab === 'files' ? 'file' : 'recording')} left</span></button>}
         </section>
       </div>
     </aside>
