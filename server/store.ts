@@ -286,22 +286,21 @@ export class Store {
 
   search(q: string, opts: { threadId?: string; app?: ChatApp; sender?: string; limit?: number } = {}): { total: number; hits: SearchHit[] } {
     const needle = q.toLowerCase().trim();
-    const hits: SearchHit[] = [];
-    let total = 0;
-    if (!needle) return { total, hits };
-    const limit = opts.limit ?? 200;
+    if (!needle) return { total: 0, hits: [] };
+    const found: { t: Thread; index: number }[] = [];
     for (const t of this.threads.values()) {
       if (opts.threadId && t.summary.id !== opts.threadId) continue;
       if (opts.app && t.summary.app !== opts.app) continue;
       for (let i = t.lower.length - 1; i >= 0; i--) {
-        if (t.lower[i].includes(needle) && (!opts.sender || t.messages[i].sender === opts.sender)) {
-          total++;
-          if (hits.length < limit) hits.push({ threadId: t.summary.id, app: t.summary.app, threadTitle: t.summary.title, index: i, message: t.messages[i] });
-        }
+        if (t.lower[i].includes(needle) && (!opts.sender || t.messages[i].sender === opts.sender)) found.push({ t, index: i });
       }
     }
-    hits.sort((a, b) => b.message.time - a.message.time);
-    return { total, hits };
+    // Sort before cutting, so the newest hits of all chats are kept.
+    found.sort((a, b) => b.t.messages[b.index].time - a.t.messages[a.index].time);
+    const hits = found.slice(0, Math.max(0, opts.limit ?? 200)).map(({ t, index }): SearchHit => (
+      { threadId: t.summary.id, app: t.summary.app, threadTitle: t.summary.title, index, message: t.messages[index] }
+    ));
+    return { total: found.length, hits };
   }
 
   /** Posts, photos, stories and people whose text or name contains `q`, newest first. */
