@@ -10,6 +10,7 @@ import { ChatList } from './ChatList.tsx';
 import { ChatView, type ChatViewHandle } from './ChatView.tsx';
 import { ChatInfo, ChatSearch } from './ChatInfo.tsx';
 import { ChatAsk } from './ChatAsk.tsx';
+import { ListenPlayer, ListenSetup, type ListenSettings } from './ChatListen.tsx';
 import { SimChat } from './SimChat.tsx';
 import { SimConfirm } from './SimConfirm.tsx';
 import { ChatGalleryContext, useChatGallery } from './ChatGallery.tsx';
@@ -51,12 +52,24 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
   }, [threadId, last, activeError, lastKey]);
   const [panel, setPanel] = useState<'info' | 'search' | 'ask' | null>(null);
   const [askSim, setAskSim] = useState(false);
+  // Listening: the setup window (with where you are in the chat now), then the player.
+  const [listenSetup, setListenSetup] = useState<{ here: number | null } | null>(null);
+  const [listening, setListening] = useState<{ thread: string; settings: ListenSettings; start: number } | null>(null);
+  const [speaking, setSpeaking] = useState<number | null>(null);
   const cancelSim = useCallback(() => setAskSim(false), []);
   const handle = useRef<ChatViewHandle | null>(null);
   const register = useCallback((h: ChatViewHandle) => {
     handle.current = h;
   }, []);
   const jump = useCallback((i: number) => handle.current?.jumpTo(i), []);
+  // Opening another chat stops the reading.
+  useEffect(() => {
+    if (listening && listening.thread !== activeId) setListening(null);
+  }, [listening, activeId]);
+  const onLine = useCallback((i: number | null, follow: boolean) => {
+    setSpeaking(i);
+    if (i !== null && follow) handle.current?.reveal(i);
+  }, []);
   const gallery = useChatGallery(active?.id, jump);
   const appEl = useRef<HTMLDivElement>(null);
   usePaneWidths(appEl);
@@ -133,6 +146,20 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
           onToggleSearch={() => setPanel((p) => (p === 'search' ? null : 'search'))}
           onToggleAsk={() => setPanel((p) => (p === 'ask' ? null : 'ask'))}
           onSimulate={() => setAskSim(true)}
+          onListen={() => setListenSetup({ here: handle.current?.currentIndex() ?? null })}
+          speaking={listening?.thread === active.id ? speaking : null}
+          footer={
+            listening?.thread === active.id ? (
+              <ListenPlayer
+                key={`${listening.start}:${JSON.stringify(listening.settings.voices)}`}
+                thread={active}
+                settings={listening.settings}
+                start={listening.start}
+                onLine={onLine}
+                onClose={() => setListening(null)}
+              />
+            ) : undefined
+          }
         />
       ) : (
         <section className="chat chat-none">
@@ -151,6 +178,17 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
             setAskSim(false);
             setPanel(null);
             setSimulate(true);
+          }}
+        />
+      )}
+      {active && listenSetup && (
+        <ListenSetup
+          thread={active}
+          hereIndex={listenSetup.here}
+          onCancel={() => setListenSetup(null)}
+          onStart={(settings, start) => {
+            setListenSetup(null);
+            setListening({ thread: active.id, settings, start });
           }}
         />
       )}

@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowDown, ArrowLeft, ArrowUp, Info, MessageCircleQuestionMark, Search, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Headphones, Info, MessageCircleQuestionMark, Search, Sparkles } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
 import { get } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
@@ -31,6 +31,10 @@ type Align = 'start' | 'center' | 'end';
 
 export interface ChatViewHandle {
   jumpTo: (index: number) => void;
+  /** Scrolls to a message without flashing it. */
+  reveal: (index: number) => void;
+  /** The first message on screen, if any. */
+  currentIndex: () => number | null;
 }
 
 interface Props {
@@ -47,6 +51,12 @@ interface Props {
   onPick?: (msg: Message) => boolean;
   /** Opens the AI chat simulator for this chat. */
   onSimulate?: () => void;
+  /** Opens "Listen to this chat". */
+  onListen?: () => void;
+  /** The message being read out loud, marked in the list. */
+  speaking?: number | null;
+  /** Shown in place of the message box, such as the listening controls. */
+  footer?: ReactNode;
   register: (h: ChatViewHandle) => void;
 }
 
@@ -74,7 +84,7 @@ async function fetchMessages(threadId: string, start: number, end: number): Prom
   return ((await r.json()) as MessagePage).messages;
 }
 
-export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, onToggleAsk, register, backTo, onSimulate, onPick }: Props) {
+export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, onToggleAsk, register, backTo, onSimulate, onListen, speaking, footer, onPick }: Props) {
   const isMe = useIsMe();
   const total = thread.messageCount;
   const [win, setWin] = useState<Window | null>(null);
@@ -213,6 +223,27 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
     if (h?.row.isConnected && scroller.current) scroller.current.scrollTop += h.row.getBoundingClientRect().top - h.top;
   }, [win]);
 
+  const reveal = useCallback(
+    (index: number) => {
+      const w = winRef.current;
+      if (w && index >= w.first && index < w.first + w.items.length) {
+        pin.current = { index, align: 'center' };
+        place();
+      } else {
+        openAt(index, 'center');
+      }
+    },
+    [openAt, place],
+  );
+
+  const currentIndex = useCallback(() => {
+    const w = winRef.current;
+    const box = scroller.current?.getBoundingClientRect();
+    if (!w || !box || !rows.current) return null;
+    const i = [...rows.current.children].findIndex((r) => r.getBoundingClientRect().bottom > box.top + 8);
+    return i < 0 ? null : w.first + i;
+  }, []);
+
   const jumpTo = useCallback(
     (index: number) => {
       const w = winRef.current;
@@ -274,8 +305,8 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
   );
 
   useEffect(() => {
-    register({ jumpTo });
-  }, [register, jumpTo]);
+    register({ jumpTo, reveal, currentIndex });
+  }, [register, jumpTo, reveal, currentIndex]);
 
   useEffect(() => {
     if (highlight === null) return;
@@ -320,6 +351,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
               }}
             />
           )}
+          {onListen && !!total && <button title="Listen to this chat" aria-label="Listen to this chat" onClick={onListen}><Headphones size={20} /></button>}
           {onSimulate && <button title="Chat with an AI copy of this chat" onClick={onSimulate}><Sparkles size={20} /></button>}
           {onToggleAsk && <button title="Ask the AI about this chat" onClick={onToggleAsk}><MessageCircleQuestionMark size={20} /></button>}
           <button title="Search in conversation" onClick={onToggleSearch}><Search size={20} /></button>
@@ -350,6 +382,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
                     mine={isMe(msg.sender)}
                     isGroup={thread.isGroup}
                     highlight={highlight === win.first + i}
+                    speaking={speaking === win.first + i}
                     variant={variant}
                     number={win.first + i + 1}
                     onSelect={onPick && select}
@@ -376,9 +409,11 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
         )}
       </div>
       <footer className="chat-compose">
-        <div className="compose-fake">
-          This is a memory. You can read it, but not reply.
-        </div>
+        {footer ?? (
+          <div className="compose-fake">
+            This is a memory. You can read it, but not reply.
+          </div>
+        )}
       </footer>
     </section>
   );

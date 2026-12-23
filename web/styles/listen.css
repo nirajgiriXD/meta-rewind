@@ -1,0 +1,83 @@
+/* Listen to a chat (web/messenger/ChatListen.tsx): the setup window and the player bar. */
+
+.listen-backdrop { position: fixed; inset: 0; z-index: 1000; background: rgba(0,0,0,.5); display: flex; align-items: center; justify-content: center; padding: 20px; animation: listen-fade .15s ease-out; }
+@keyframes listen-fade { from { opacity: 0; } }
+.listen-setup { width: min(520px, 100%); max-height: calc(100vh - 40px); overflow-y: auto; display: flex; flex-direction: column; gap: 16px; padding: 18px 20px 16px; border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: 0 16px 48px rgba(0,0,0,.3); animation: listen-pop .16s ease-out; }
+@keyframes listen-pop { from { opacity: 0; transform: translateY(8px) scale(.98); } }
+.listen-setup-head { display: flex; align-items: flex-start; gap: 12px; }
+.listen-setup-head > span:nth-child(2) { flex: 1; min-width: 0; }
+.listen-setup-head h2 { margin: 2px 0 2px; font-size: 18px; }
+.listen-setup-head small { color: var(--text-2); font-size: 13px; line-height: 1.4; }
+.listen-badge { width: 36px; height: 36px; flex: none; border-radius: 11px; display: flex; align-items: center; justify-content: center; color: #fff; background: linear-gradient(135deg, #00a37a, var(--accent)); }
+
+.listen-sec h3 { margin: 0 0 8px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); }
+.listen-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.listen-row h3 { margin: 0; }
+
+.listen-people { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.listen-people li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px; border-radius: 12px; background: var(--surface-2); }
+.listen-people strong { flex: 1; min-width: 80px; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.listen-seg { display: inline-flex; padding: 2px; gap: 2px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); }
+.listen-seg button { padding: 5px 11px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.listen-seg button:hover:not(:disabled):not(.on) { color: var(--text); background: var(--surface-2); }
+.listen-seg button.on { background: var(--accent); color: #fff; }
+.listen-seg button:disabled { opacity: .5; cursor: default; }
+.listen-voice { display: inline-flex; align-items: center; gap: 4px; }
+.listen-voice select { height: 32px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
+.listen-try { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--accent); }
+.listen-try:hover:not(:disabled) { background: var(--accent-soft); }
+.listen-try:disabled { opacity: .5; cursor: default; }
+
+.listen-from { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.listen-from label { display: flex; align-items: flex-start; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; cursor: pointer; font-size: 14px; font-weight: 600; transition: border-color .12s, background .12s; }
+.listen-from label:hover { background: var(--surface-2); }
+.listen-from label.on { border-color: var(--accent); background: var(--accent-soft); }
+.listen-from input[type="radio"] { margin: 2px 0 0; accent-color: var(--accent); }
+.listen-from label > span { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.listen-from small { color: var(--text-2); font-size: 12px; font-weight: 400; }
+.listen-from input[type="date"] { margin-top: 2px; padding: 3px 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 400; }
+
+.listen-model { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 9px 12px; border-radius: 10px; background: var(--surface-2); color: var(--text-2); font-size: 13px; }
+.listen-model > span:first-child, p.listen-model { flex-direction: row; align-items: center; gap: 7px; }
+.listen-model > span:first-child { display: flex; }
+.listen-model.ok .sim-dot, .listen-model .sim-dot { width: 8px; height: 8px; border-radius: 50%; background: #31a24c; flex: none; }
+.listen-model.bad { background: #fdecea; color: #8a1c13; }
+:root[data-theme="dark"] .listen-model.bad { background: #4a2320; color: #ffb4ab; }
+.listen-bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; }
+.listen-bar span { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+.listen-note { margin: -8px 0 0; color: var(--text-2); font-size: 12px; }
+.listen-spin { animation: listen-turn 1s linear infinite; flex: none; }
+@keyframes listen-turn { to { transform: rotate(360deg); } }
+
+.listen-setup-foot { display: flex; justify-content: flex-end; gap: 8px; }
+.listen-setup-foot button { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 20px; background: var(--surface-2); font-size: 14px; font-weight: 600; }
+.listen-setup-foot button.on { background: var(--accent); color: #fff; }
+.listen-setup-foot button:disabled { opacity: .45; cursor: default; }
+
+/* The player, in place of the message box. */
+.listen-player { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px 8px 12px; border-radius: 16px; background: var(--surface-2); }
+.listen-now { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.listen-who { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.listen-who strong { font-size: 14px; white-space: nowrap; }
+.listen-who small { color: var(--text-2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.listen-text { font-size: 13.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.listen-err { color: #c0362c; font-size: 12px; }
+.listen-ctrls { display: flex; align-items: center; gap: 2px; flex: none; }
+.listen-ctrls button { width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: var(--text); }
+.listen-ctrls button:hover:not(:disabled) { background: var(--hover); }
+.listen-ctrls button:disabled { opacity: .35; cursor: default; }
+.listen-ctrls button.on { color: var(--accent); }
+/* As specific as the hover rule above, so the play button keeps its colour on hover. */
+.listen-ctrls .listen-play, .listen-ctrls .listen-play:hover:not(:disabled) { width: 42px; height: 42px; background: var(--accent); color: #fff; }
+.listen-ctrls .listen-play:hover:not(:disabled) { filter: brightness(1.1); }
+.listen-ctrls .listen-rate { width: auto; min-width: 40px; padding: 0 8px; border-radius: 17px; font-size: 13px; font-weight: 700; }
+
+/* The message being read, in the chat. */
+.row.speaking .bubble { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-soft); transition: box-shadow .2s; }
+
+@media (max-width: 600px) {
+  .listen-from { grid-template-columns: 1fr; }
+  .listen-player { flex-wrap: wrap; }
+  .listen-ctrls { width: 100%; justify-content: space-between; }
+}
+@media (prefers-reduced-motion: reduce) { .listen-backdrop, .listen-setup { animation: none; } .listen-spin { animation-duration: 3s; } }

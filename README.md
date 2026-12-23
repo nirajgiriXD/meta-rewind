@@ -96,6 +96,18 @@ Open any chat and press the **?** button at the top. Ask anything: "Where did he
 
 It uses the same local AI as the AI copy. Reading a long chat is slow: one AI call per part. `LLM_ASK_CHARS` in `.env.local` sets how big a part is (default 16000 characters). A bigger number means fewer parts, so it goes faster, if your model's context window has room.
 
+## Listen to a chat
+
+Open any chat and press the **headphones** button at the top.
+
+1. Pick **Female** or **Male** for each person, then a voice. Press the speaker to hear it.
+2. Pick where to start: the beginning, where you are now in the chat, where you last stopped listening, or a date.
+3. Pick a speed, and press **Start listening**.
+
+Each message is read in its sender's voice. The chat scrolls along and marks the message being read. A bar under the chat has play/pause, previous and next message, speed, and follow on/off.
+
+The voices are made on this computer by the [Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) voice model. It is downloaded once (about 90 MB) into `data/.cache/models` the first time you listen. The voices speak English, so Nepali written in English letters is read with English sounds; Devanagari and emoji are skipped.
+
 ## Your app data
 
 What you do in the app is saved in one file, `data/meta-rewind.db` (SQLite, built into Node, so nothing to install):
@@ -104,6 +116,7 @@ What you do in the app is saved in one file, `data/meta-rewind.db` (SQLite, buil
 - the questions you asked about each chat, and their answers
 - your AI chat conversations
 - the notes the AI wrote with **Read the chat**
+- your voice picks, speed, and where you stopped listening, for each chat
 
 Your exports are only ever read. To start fresh, stop the app and delete `data/meta-rewind.db`. Older versions kept some of this in the browser; it moves into the database by itself.
 
