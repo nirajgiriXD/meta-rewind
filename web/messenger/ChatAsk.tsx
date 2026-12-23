@@ -243,7 +243,7 @@ export function ChatAsk({ thread, onJump, onClose }: { thread: ThreadSummary; on
   return (
     <aside className="chat-info ask">
       <header className="ask-head">
-        <span className="ask-badge"><Sparkles size={16} /></span>
+        <span className="ask-badge"><MessageCircleQuestionMark size={17} /></span>
         <span className="ask-head-text">
           <h2>Ask about this chat</h2>
           <small>
@@ -333,14 +333,11 @@ export function ChatAsk({ thread, onJump, onClose }: { thread: ThreadSummary; on
               }
             }}
           />
-          <div className="ask-box-row">
-            <small className="ask-box-hint">Reads all {thread.messageCount.toLocaleString('en')} messages</small>
-            {busy ? (
-              <button className="ask-send stop" onClick={stop} title="Stop" aria-label="Stop"><Square size={14} fill="currentColor" /></button>
-            ) : (
-              <button className="ask-send" onClick={send} disabled={!draft.trim() || off} title="Ask (Enter)" aria-label="Ask"><ArrowUp size={18} /></button>
-            )}
-          </div>
+          {busy ? (
+            <button className="ask-send stop" onClick={stop} title="Stop" aria-label="Stop"><Square size={14} fill="currentColor" /></button>
+          ) : (
+            <button className="ask-send" onClick={send} disabled={!draft.trim() || off} title="Ask (Enter)" aria-label="Ask"><ArrowUp size={18} /></button>
+          )}
         </div>
         <small className="ask-foot">The AI runs on this computer and can be wrong. Check the linked messages.</small>
       </footer>

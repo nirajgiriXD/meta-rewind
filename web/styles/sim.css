@@ -160,15 +160,13 @@ button.ask-cite:hover { background: var(--accent); color: #fff; }
 .ask-sources small { color: var(--text-2); }
 .ask-off .sim-ai-off { font-size: 13px; }
 
-/* the question box: text on top, a hint and the send button below */
+/* the question box: the text, with the send button at its right */
 .ask-compose { padding: 0 12px 10px; }
-.ask-box { display: flex; flex-direction: column; gap: 4px; padding: 8px 8px 8px 12px; border: 1px solid var(--line-strong); border-radius: 20px; background: var(--surface); cursor: text; transition: border-color .12s, box-shadow .12s; }
+.ask-box { display: flex; align-items: flex-end; gap: 8px; padding: 6px 6px 6px 14px; border: 1px solid var(--line-strong); border-radius: 20px; background: var(--surface); cursor: text; transition: border-color .12s, box-shadow .12s; }
 .ask-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
 .ask-box.off { opacity: .7; }
-.ask-box textarea { width: 100%; resize: none; min-height: 24px; max-height: 160px; padding: 4px 2px; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 15px; line-height: 1.4; field-sizing: content; }
-.ask-box-row { display: flex; align-items: center; gap: 8px; cursor: default; }
-.ask-box-hint { color: var(--text-2); font-size: 12px; padding-left: 2px; }
-.ask-send { margin-left: auto; width: 34px; height: 34px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--accent); color: #fff; transition: opacity .12s, filter .12s; }
+.ask-box textarea { flex: 1; min-width: 0; resize: none; min-height: 24px; max-height: 160px; padding: 6px 2px; align-self: center; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 15px; line-height: 1.4; field-sizing: content; }
+.ask-send { width: 34px; height: 34px; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--accent); color: #fff; transition: opacity .12s, filter .12s; }
 .ask-send:hover:not(:disabled) { filter: brightness(1.08); }
 .ask-send:disabled { opacity: .3; cursor: default; }
 .ask-send.stop { background: var(--text); color: var(--surface); }
