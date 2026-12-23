@@ -1,6 +1,13 @@
 .messenger-page { height: 100vh; background: var(--surface); }
-.chat-app { height: 100%; display: grid; grid-template-columns: 360px minmax(0, 1fr); background: var(--surface); }
-.chat-app.with-panel { grid-template-columns: 360px minmax(0, 1fr) 340px; }
+.chat-app { --list-w: 360px; --panel-w: 340px; position: relative; height: 100%; display: grid; grid-template-columns: var(--list-w) minmax(0, 1fr); background: var(--surface); }
+.chat-app.with-panel { grid-template-columns: var(--list-w) minmax(0, 1fr) var(--panel-w); }
+/* Drag bars on the edges of the side panes (PaneResize.tsx). Out of the grid, over the borders. */
+.pane-resizer { position: absolute; top: 0; bottom: 0; z-index: 6; width: 9px; cursor: col-resize; touch-action: none; outline: 0; }
+.pane-resizer-list { left: calc(var(--list-w) - 5px); }
+.pane-resizer-panel { right: calc(var(--panel-w) - 4px); }
+.pane-resizer::after { content: ''; position: absolute; top: 0; bottom: 0; left: 3px; width: 3px; background: var(--accent); opacity: 0; transition: opacity .12s; }
+.pane-resizer:hover::after, .pane-resizer:focus-visible::after, .chat-app.resizing .pane-resizer::after { opacity: .6; }
+.chat-app.resizing { cursor: col-resize; user-select: none; }
 .chat-app-instagram { height: 100vh; }
 
 /* list */
@@ -174,6 +181,7 @@
 .chat-back:hover { background: var(--surface-2); }
 @media (max-width: 900px) {
   .chat-app, .chat-app.with-panel { grid-template-columns: minmax(0, 1fr); }
+  .pane-resizer { display: none; }
   /* One pane at a time: the list, or the open chat with a back arrow. */
   .chat-app:not(.has-open) > .chat { display: none; }
   .chat-app.has-open > .chat-list { display: none; }

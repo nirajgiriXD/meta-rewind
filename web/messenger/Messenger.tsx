@@ -12,6 +12,7 @@ import { ChatAsk } from './ChatAsk.tsx';
 import { SimChat } from './SimChat.tsx';
 import { SimConfirm } from './SimConfirm.tsx';
 import { ChatGalleryContext, useChatGallery } from './ChatGallery.tsx';
+import { PaneResizer, usePaneWidths } from './PaneResize.tsx';
 import type { Variant } from './MessageRow.tsx';
 import '../styles/chat.css';
 
@@ -44,6 +45,9 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
   }, []);
   const jump = useCallback((i: number) => handle.current?.jumpTo(i), []);
   const gallery = useChatGallery(active?.id, jump);
+  const appEl = useRef<HTMLDivElement>(null);
+  usePaneWidths(appEl);
+  const showPanel = !!active && !simulate && !!panel;
 
   // #m-…: a link to one message (server/message-key.ts). Clicking a message puts its link in the
   // address, so it can be bookmarked, and clicking it again takes the link away. Opening such a
@@ -95,8 +99,10 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
   return (
     <ChatGalleryContext.Provider value={gallery.open}>
     {/* has-open: a chat is in the address. On a phone that chat fills the screen; without one, the list does. */}
-    <div className={`chat-app chat-app-${variant}${panel ? ' with-panel' : ''}${threadId ? ' has-open' : ''}`}>
+    <div className={`chat-app chat-app-${variant}${panel ? ' with-panel' : ''}${threadId ? ' has-open' : ''}`} ref={appEl}>
       <ChatList app={app} activeId={activeId} base={base} title={title} />
+      <PaneResizer pane="list" app={appEl} />
+      {showPanel && <PaneResizer pane="panel" app={appEl} />}
       {waiting ? (
         <section className="chat"><Spinner label="Opening chat…" /></section>
       ) : active && simulate ? (
