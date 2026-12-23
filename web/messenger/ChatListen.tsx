@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { Crosshair, Headphones, Loader, Pause, Play, SkipBack, SkipForward, Volume2, X } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { CalendarDays, Crosshair, Headphones, History, Loader, MapPin, Pause, Play, SkipBack, SkipForward, Square, TriangleAlert, Volume2, X } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
 import type { Gender, Lang, TtsStatus, Voice } from '../../server/tts.ts';
 import { ask, get } from '../api.ts';
@@ -64,38 +64,55 @@ function useTts(threadId: string, need: string): { info: TtsInfo | null; failed:
 /** A set of voices, ready or on its way, in one line. */
 function ModelLine({ info, lang }: { info: TtsStatus; lang: Lang }) {
   const { name, size } = LANGS[lang];
-  if (info.state === 'idle') return <p className="listen-model"><Loader size={14} className="listen-spin" /> Starting the {name} voices…</p>;
-  if (info.state === 'loading')
-    return (
-      <div className="listen-model">
-        <span><Loader size={14} className="listen-spin" /> Getting the {name} voices ready{info.progress ? ` · downloading ${Math.round(info.progress * 100)}%` : ''} (first time only, about {size})</span>
-        {!!info.progress && <span className="listen-bar"><span style={{ width: `${Math.round(info.progress * 100)}%` }} /></span>}
-      </div>
-    );
+  if (info.state === 'ready') return <p className="listen-model"><span className="sim-dot" /> {name} voices ready</p>;
   if (info.state === 'error') return <p className="listen-model bad">The {name} voices could not load: {info.error}</p>;
-  return <p className="listen-model ok"><span className="sim-dot" /> {name} voices ready · made on this computer</p>;
+  const percent = Math.round((info.progress ?? 0) * 100);
+  return (
+    <div className="listen-model">
+      <span><Loader size={14} className="listen-spin" /> {percent ? `Downloading the ${name} voices, ${percent}% of ${size}. Only once.` : `Starting the ${name} voices…`}</span>
+      {!!percent && <span className="listen-bar"><span style={{ width: `${percent}%` }} /></span>}
+    </div>
+  );
 }
 
-/** Plays a short sample in a voice. */
+/** Plays a short sample for one person at a time. Asking again for the same one stops it. */
 function usePreview() {
   const audio = useRef<HTMLAudioElement | null>(null);
-  const [playing, setPlaying] = useState<string | null>(null);
-  useEffect(() => () => audio.current?.pause(), []);
-  const play = async (voice: string, lang: Lang) => {
+  const turn = useRef(0); // counts presses, so a sample that arrives late is not played
+  const [now, setNow] = useState<{ person: string; making: boolean } | null>(null);
+  const stop = useCallback(() => {
+    turn.current++;
     audio.current?.pause();
-    setPlaying(voice);
+    if (audio.current) URL.revokeObjectURL(audio.current.src);
+    audio.current = null;
+    setNow(null);
+  }, []);
+  useEffect(() => stop, [stop]);
+  /** Null when it went well, else what went wrong. */
+  const play = async (person: string, voice: Voice): Promise<string | null> => {
+    const same = now?.person === person;
+    stop();
+    if (same) return null;
+    const mine = turn.current;
+    setNow({ person, making: true });
     try {
-      const r = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: SAMPLE[lang], voice }) });
-      if (!r.ok) throw new Error();
-      const a = new Audio(URL.createObjectURL(await r.blob()));
+      const r = await ask('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: SAMPLE[voice.lang], voice: voice.id }) });
+      if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.statusText);
+      const blob = await r.blob();
+      if (mine !== turn.current) return null;
+      const a = new Audio(URL.createObjectURL(blob));
       audio.current = a;
-      a.onended = () => setPlaying((p) => (p === voice ? null : p));
+      a.onended = () => mine === turn.current && stop();
+      setNow({ person, making: false });
       await a.play();
-    } catch {
-      setPlaying(null);
+    } catch (e) {
+      if (mine !== turn.current) return null;
+      stop();
+      return (e as Error).message;
     }
+    return null;
   };
-  return { playing, play };
+  return { now, play, stop };
 }
 
 const NO_VOICES: Voice[] = [];
@@ -108,6 +125,12 @@ function freeVoice(voices: Voice[], gender: Gender, lang: Lang, picked: Record<s
 }
 
 type From = 'start' | 'here' | 'stopped' | 'date';
+
+/** A day as a date box wants it: 2024-03-09, in this computer's time zone. */
+const dayOf = (t: number) => {
+  const d = new Date(t);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
 
 /** Pick a voice for each person, and where to start. */
 export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
@@ -138,9 +161,11 @@ export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
   }, [onCancel]);
 
   // Voices picked before there were Nepali ones: give each person a Nepali voice of the same gender.
-  const upgrade = lang === 'ne' && !!saved && !saved.lang;
+  const [upgraded, setUpgraded] = useState(false);
+  const upgrade = lang === 'ne' && !!saved && !saved.lang && !upgraded;
   useEffect(() => {
     if (!upgrade) return;
+    setUpgraded(true);
     setPicked((old) => {
       const now: Record<string, string> = {};
       for (const [person, id] of Object.entries(old)) {
@@ -155,7 +180,7 @@ export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
 
   // Load the sets of voices in use, or before any is picked, the one for this chat.
   const used = (['ne', 'en'] as const).filter((l) => people.some((p) => voiceOf(p)?.lang === l));
-  const wanted = used.length ? used : lang ? [lang] : [];
+  const wanted: Lang[] = upgrade ? ['ne'] : used.length ? used : lang ? [lang] : [];
   const wantedKey = wanted.join(',');
   useEffect(() => setNeed(wantedKey), [wantedKey]);
   const broken = failed || wanted.some((l) => info?.engines[l].state === 'error');
@@ -164,12 +189,35 @@ export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
     if (!lang || voiceOf(person)?.gender === gender) return;
     const others = Object.fromEntries(Object.entries(picked).filter(([p]) => p !== person));
     const v = freeVoice(voices, gender, lang, others);
-    if (v) setPicked((x) => ({ ...x, [person]: v.id }));
+    if (v) set(person, v.id);
   };
+  const set = (person: string, id: string) => {
+    if (preview.now?.person === person) preview.stop();
+    setPicked((x) => ({ ...x, [person]: id }));
+  };
+  const missing = people.filter((p) => !voiceOf(p));
+  /** Gives everyone who has no voice yet one of that gender: a big group is slow to go through. */
+  const chooseRest = (gender: Gender) => {
+    if (!lang) return;
+    const now = { ...picked };
+    for (const p of missing) {
+      delete now[p];
+      const v = freeVoice(voices, gender, lang, now);
+      if (v) now[p] = v.id;
+    }
+    setPicked(now);
+  };
+  const order: Lang[] = lang === 'en' ? ['en', 'ne'] : ['ne', 'en'];
 
-  const ready = people.every((p) => voices.some((v) => v.id === picked[p]));
-  const first = thread.firstTime ? new Date(thread.firstTime).toISOString().slice(0, 10) : undefined;
-  const last = thread.lastTime ? new Date(thread.lastTime).toISOString().slice(0, 10) : undefined;
+  const ready = !!info && !missing.length;
+  const first = thread.firstTime ? dayOf(thread.firstTime) : undefined;
+  const last = thread.lastTime ? dayOf(thread.lastTime) : undefined;
+  const places: { id: From; icon: ReactNode; label: string; sub: string }[] = [
+    { id: 'start', icon: <SkipBack size={17} />, label: 'The beginning', sub: thread.firstTime ? fullDate(thread.firstTime) : 'First message' },
+    ...(hereIndex !== null ? [{ id: 'here' as const, icon: <MapPin size={17} />, label: 'Where you are now', sub: `Message ${(hereIndex + 1).toLocaleString('en')}` }] : []),
+    ...(saved?.at !== undefined ? [{ id: 'stopped' as const, icon: <History size={17} />, label: 'Where you stopped', sub: `Message ${(saved.at + 1).toLocaleString('en')}` }] : []),
+    { id: 'date', icon: <CalendarDays size={17} />, label: 'A date', sub: date ? fullDate(new Date(`${date}T00:00:00`).getTime()) : 'Pick a day' },
+  ];
 
   const start = async () => {
     setProblem(null);
@@ -198,102 +246,97 @@ export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
           <span className="listen-badge"><Headphones size={18} /></span>
           <span>
             <h2 id="listen-title">Listen to this chat</h2>
-            <small>Each message is read out loud in the voice you pick for its sender.</small>
+            <small>Pick a voice for each person, and where to start.</small>
           </span>
-          <button className="panel-btn" onClick={onCancel} aria-label="Close"><X size={18} /></button>
+          <button className="panel-btn" onClick={onCancel} title="Close" aria-label="Close"><X size={18} /></button>
         </header>
 
-        <section className="listen-sec">
-          <h3>Voices</h3>
-          <ul className="listen-people">
-            {people.map((p) => {
-              const v = voiceOf(p);
-              const g = v?.gender;
-              return (
-                <li key={p}>
-                  <Avatar name={p} size={32} />
-                  <strong title={p}>{p}</strong>
-                  <span className="listen-seg" role="radiogroup" aria-label={`Voice for ${p}`}>
-                    <button role="radio" aria-checked={g === 'female'} className={g === 'female' ? 'on' : ''} onClick={() => choose(p, 'female')} disabled={!voices.length}>Female</button>
-                    <button role="radio" aria-checked={g === 'male'} className={g === 'male' ? 'on' : ''} onClick={() => choose(p, 'male')} disabled={!voices.length}>Male</button>
-                  </span>
-                  {v && (
-                    <span className="listen-voice">
-                      <select value={picked[p]} onChange={(e) => setPicked((x) => ({ ...x, [p]: e.target.value }))} aria-label={`Which ${g} voice for ${p}`}>
-                        {(lang === 'en' ? (['en', 'ne'] as const) : (['ne', 'en'] as const)).map((l) => (
-                          <optgroup key={l} label={LANGS[l].name}>
-                            {voices.filter((o) => o.gender === g && o.lang === l).map((o) => <option key={o.id} value={o.id}>{o.name} · {o.accent}</option>)}
-                          </optgroup>
-                        ))}
-                      </select>
-                      <button
-                        className="listen-try"
-                        onClick={() => preview.play(v.id, v.lang)}
-                        disabled={info?.engines[v.lang].state !== 'ready' || preview.playing === picked[p]}
-                        title="Hear this voice"
-                        aria-label={`Hear the voice for ${p}`}
-                      >
-                        {preview.playing === picked[p] ? <Loader size={15} className="listen-spin" /> : <Volume2 size={15} />}
-                      </button>
+        <div className="listen-setup-body">
+          <section>
+            <div className="listen-sec-head">
+              <h3>Voices</h3>
+              {people.length > 2 && missing.length > 0 && !!lang && (
+                <span>{missing.length === people.length ? 'Everyone' : `The other ${missing.length}`}: <button onClick={() => chooseRest('female')}>Female</button> <button onClick={() => chooseRest('male')}>Male</button></span>
+              )}
+            </div>
+            <ul className="listen-people">
+              {people.map((p) => {
+                const v = voiceOf(p);
+                const g = v?.gender;
+                const mine = preview.now?.person === p ? preview.now : null;
+                return (
+                  <li key={p}>
+                    <Avatar name={p} size={38} />
+                    <strong title={p}>{p}</strong>
+                    <span className="listen-seg" role="radiogroup" aria-label={`Voice for ${p}`}>
+                      {(['female', 'male'] as const).map((x) => (
+                        <button key={x} role="radio" aria-checked={g === x} className={g === x ? 'on' : ''} onClick={() => choose(p, x)} disabled={!voices.length}>{x === 'female' ? 'Female' : 'Male'}</button>
+                      ))}
                     </span>
-                  )}
-                </li>
-              );
-            })}
-          </ul>
-        </section>
-
-        <section className="listen-sec">
-          <h3>Start from</h3>
-          <div className="listen-from" role="radiogroup" aria-label="Start from">
-            <label className={from === 'start' ? 'on' : ''}>
-              <input type="radio" name="from" checked={from === 'start'} onChange={() => setFrom('start')} />
-              <span>The beginning{thread.firstTime ? <small>{fullDate(thread.firstTime)}</small> : null}</span>
-            </label>
-            {hereIndex !== null && (
-              <label className={from === 'here' ? 'on' : ''}>
-                <input type="radio" name="from" checked={from === 'here'} onChange={() => setFrom('here')} />
-                <span>Where you are now<small>Message {(hereIndex + 1).toLocaleString('en')}</small></span>
-              </label>
+                    {v && (
+                      <span className="listen-voice">
+                        <select value={v.id} onChange={(e) => set(p, e.target.value)} aria-label={`Which ${g} voice for ${p}`}>
+                          {order.map((l) => (
+                            <optgroup key={l} label={`${LANGS[l].name} voices`}>
+                              {voices.filter((o) => o.gender === g && o.lang === l).map((o) => <option key={o.id} value={o.id}>{o.accent} · {o.name}</option>)}
+                            </optgroup>
+                          ))}
+                        </select>
+                        <button
+                          className={`listen-try${mine ? ' on' : ''}`}
+                          onClick={async () => setProblem(await preview.play(p, v))}
+                          disabled={info?.engines[v.lang].state !== 'ready'}
+                          title={mine ? 'Stop' : 'Hear this voice'}
+                          aria-label={mine ? 'Stop' : `Hear the voice for ${p}`}
+                        >
+                          {mine?.making ? <Loader size={14} className="listen-spin" /> : mine ? <Square size={12} fill="currentColor" /> : <Volume2 size={15} />}
+                          {mine && !mine.making ? 'Stop' : 'Hear'}
+                        </button>
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {lang === 'ne' && used.includes('en') && !upgrade && (
+              <p className="listen-warn"><TriangleAlert size={15} /> This chat is in Nepali. English voices say Nepali words wrong.</p>
             )}
-            {saved?.at !== undefined && (
-              <label className={from === 'stopped' ? 'on' : ''}>
-                <input type="radio" name="from" checked={from === 'stopped'} onChange={() => setFrom('stopped')} />
-                <span>Where you stopped listening<small>Message {(saved.at + 1).toLocaleString('en')}</small></span>
-              </label>
+          </section>
+
+          <section>
+            <div className="listen-sec-head"><h3>Start from</h3></div>
+            <div className="listen-from" role="radiogroup" aria-label="Start from">
+              {places.map((x) => (
+                <label key={x.id} className={from === x.id ? 'on' : ''}>
+                  <input type="radio" name="from" checked={from === x.id} onChange={() => { setFrom(x.id); setProblem(null); }} />
+                  <span className="listen-from-icon" aria-hidden>{x.icon}</span>
+                  <span className="listen-from-text">{x.label}<small>{x.sub}</small></span>
+                </label>
+              ))}
+            </div>
+            {from === 'date' && (
+              <input className="listen-date" type="date" autoFocus value={date} min={first} max={last} onChange={(e) => { setDate(e.target.value); setProblem(null); }} aria-label="Date to start from" />
             )}
-            <label className={from === 'date' ? 'on' : ''}>
-              <input type="radio" name="from" checked={from === 'date'} onChange={() => setFrom('date')} />
-              <span>A date
-                <input type="date" value={date} min={first} max={last} onChange={(e) => { setDate(e.target.value); setFrom('date'); }} aria-label="Date to start from" />
-              </span>
-            </label>
-          </div>
-        </section>
+          </section>
 
-        <section className="listen-sec listen-row">
-          <h3>Speed</h3>
-          <span className="listen-seg">
-            {RATES.map((r) => <button key={r} className={rate === r ? 'on' : ''} onClick={() => setRate(r)}>{r}×</button>)}
-          </span>
-        </section>
+          <section>
+            <div className="listen-sec-head"><h3>Speed</h3></div>
+            <span className="listen-seg wide" role="radiogroup" aria-label="Speed">
+              {RATES.map((r) => <button key={r} role="radio" aria-checked={rate === r} className={rate === r ? 'on' : ''} onClick={() => setRate(r)}>{r === 1 ? 'Normal' : `${r}×`}</button>)}
+            </span>
+          </section>
+        </div>
 
-        {failed && <p className="listen-model bad">Could not reach the app server.</p>}
-        {!failed && !info && <p className="listen-model"><Loader size={14} className="listen-spin" /> Finding the voices…</p>}
-        {!failed && info && wanted.map((l) => <ModelLine key={l} info={info.engines[l]} lang={l} />)}
-        <p className="listen-note">
-          {lang === 'ne' && used.includes('en')
-            ? 'English voices say Nepali words wrong, and skip Devanagari. Pick Nepali voices for this chat.'
-            : used.includes('en') || lang === 'en'
-              ? 'English voices skip words in Devanagari. Emoji are skipped too.'
-              : 'Nepali voices read Nepali in both scripts, and English words too. Emoji are skipped.'}
-        </p>
-        {problem && <p className="sim-error">{problem}</p>}
-
+        {problem && <p className="listen-problem" role="alert">{problem}</p>}
         <footer className="listen-setup-foot">
+          <div className="listen-status" role="status">
+            {failed ? <p className="listen-model bad">The app’s server is not answering.</p>
+              : !info ? <p className="listen-model"><Loader size={14} className="listen-spin" /> Finding the voices…</p>
+              : wanted.map((l) => <ModelLine key={l} info={info.engines[l]} lang={l} />)}
+          </div>
           <button onClick={onCancel}>Cancel</button>
-          <button className="on" onClick={start} disabled={!ready || starting || broken} title={ready ? undefined : 'Pick a voice for everyone first'}>
-            <Play size={15} fill="currentColor" /> Start listening
+          <button className="on" onClick={start} disabled={!ready || starting || broken || (from === 'date' && !date)} title={!ready ? 'Pick a voice for everyone first' : from === 'date' && !date ? 'Pick a date first' : undefined}>
+            {starting ? <Loader size={15} className="listen-spin" /> : <Play size={15} fill="currentColor" />} Start
           </button>
         </footer>
       </div>
