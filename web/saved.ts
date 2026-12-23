@@ -91,10 +91,25 @@ async function moveOldLists() {
 }
 void moveOldLists();
 
+const RETRY_MS = 4000;
+// Browsers refuse a `keepalive` request (one that outlives the page) with a body over 64 KB.
+const KEEPALIVE_MAX = 60_000;
+
+/** 'failed' is worth another try; 'refused' means the server got it and said no. */
+async function put(url: string, value: unknown): Promise<'saved' | 'failed' | 'refused'> {
+  const body = new Blob([JSON.stringify(value)], { type: 'application/json' });
+  try {
+    const r = await fetch(url, { method: 'PUT', body, keepalive: body.size < KEEPALIVE_MAX });
+    return r.ok ? 'saved' : r.status >= 500 ? 'failed' : 'refused';
+  } catch {
+    return 'failed';
+  }
+}
+
 /**
  * One saved value from the database, such as a chat's questions. `ready` is false until it has
- * loaded; changes made before that are not saved. Each change is saved half a second later, and
- * right away when the panel closes. `prepare` trims what is saved; `legacy` is the
+ * loaded (it keeps trying when the server does not answer); changes made before that are not
+ * saved. Each change is saved half a second later, and right away when the panel closes. `prepare` trims what is saved; `legacy` is the
  * localStorage key an older version used, moved over when the database has nothing yet.
  */
 export function useSaved<T>(
@@ -108,6 +123,7 @@ export function useSaved<T>(
   const latest = useRef<{ url: string; value: T } | null>(null);
   const optsRef = useRef(opts);
   optsRef.current = opts;
+  const open = useRef(false); // false once the panel is closed: a late retry could undo newer changes
 
   const flush = useCallback(() => {
     if (timer.current) clearTimeout(timer.current);
@@ -116,13 +132,26 @@ export function useSaved<T>(
     if (!dirty.current || !l) return;
     dirty.current = false;
     const body = optsRef.current.prepare ? optsRef.current.prepare(l.value) : l.value;
-    fetch(l.url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: true }).catch(() => {});
+    const legacy = optsRef.current.legacy;
+    put(l.url, body).then((r) => {
+      if (r === 'saved') {
+        // Only now is the browser's own old copy no longer needed.
+        try {
+          if (legacy) localStorage.removeItem(legacy);
+        } catch { /* storage blocked */ }
+      } else if (r === 'failed' && open.current && !dirty.current && latest.current === l) {
+        dirty.current = true;
+        timer.current = setTimeout(flush, RETRY_MS);
+      }
+    });
   }, []);
 
   useEffect(() => {
     let live = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    open.current = true;
     const { legacy, isEmpty } = optsRef.current;
-    fetch(url)
+    const load = () => fetch(url)
       .then((r) => (r.ok ? (r.json() as Promise<T | null>) : Promise.reject(new Error(r.statusText))))
       .then((got) => {
         if (!live) return;
@@ -132,8 +161,7 @@ export function useSaved<T>(
             const old = localStorage.getItem(legacy);
             if (old !== null) {
               value = JSON.parse(old) as T;
-              dirty.current = true; // save it to the database…
-              localStorage.removeItem(legacy); // …and keep only that copy
+              dirty.current = true; // save it to the database; flush() then drops this copy
             }
           } catch { /* nothing usable to move */ }
         }
@@ -141,9 +169,15 @@ export function useSaved<T>(
         setState({ url, value, ready: true });
         if (dirty.current) flush();
       })
-      .catch(() => live && setState({ url, value: empty, ready: true }));
+      // Never go on with an empty value here: the next change would replace what is saved.
+      .catch(() => {
+        if (live) again = setTimeout(load, RETRY_MS);
+      });
+    load();
     return () => {
       live = false;
+      open.current = false;
+      clearTimeout(again);
       flush();
     };
     // `empty` is a fresh value each render; only the address matters.
