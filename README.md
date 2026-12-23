@@ -90,11 +90,17 @@ The simulated messages are kept in the app's database. They are never added to y
 
 Open any chat and press the **?** button at the top. Ask anything: "Where did he go to school?", "What nickname did she call me?", "Who is more outgoing?".
 
-- The AI reads every message of the chat, one part at a time, and takes notes for your question. Then it answers from the notes, along with numbers about each person (who texts first, how fast they answer…) and the notes from **Read the chat**, if you ran it.
+- The first question makes the AI read every message of the chat, one part at a time, and save notes about it. This happens once. If you stop it, it goes on from there next time.
+- Every question after that is answered from the saved notes, a search through all the messages, numbers about each person (who texts first, how fast they answer…) and the notes from **Read the chat**, if you ran it. When you add a newer export, only the parts that changed are read.
 - Each answer has small numbers like [1]. Click one to jump to that real message.
 - Each question can be copied, edited (it is asked again) or deleted. Each answer can be copied or asked again.
 
-It uses the same local AI as the AI copy. Reading a long chat is slow: one AI call per part. `LLM_ASK_CHARS` in `.env.local` sets how big a part is (default 16000 characters). A bigger number means fewer parts, so it goes faster, if your model's context window has room.
+It uses the same local AI as the AI copy. The first reading takes one AI call per part, so a chat with 25,000 messages takes minutes, not seconds. Two settings in `.env.local`:
+
+- `LLM_ASK_PARALLEL`: how many parts are read at the same time (default 4). Your AI server must allow as many at once.
+- `LLM_ASK_CHARS`: how big a part is (default 16000 characters, about 6000 tokens). Changing it makes the AI read each chat again.
+
+If reading is slow, look at how the model is loaded. The context length should be about 8000 tokens for each part read at once (32768 for 4), not the model's maximum: a huge context fills the graphics card and leaves no room for the model. For a mixture-of-experts model that is bigger than the card, keep the experts on the CPU and give the rest of the card to the expert cache, with about 1.5 GB left free.
 
 ## Listen to a chat
 
@@ -122,7 +128,7 @@ What you do in the app is saved in one file, `data/meta-rewind.db` (SQLite, buil
 - settings: light or dark, the width of the chat panes, and the chat you last opened (it opens again next time)
 - the questions you asked about each chat, and their answers
 - your AI chat conversations
-- the notes the AI wrote with **Read the chat**
+- the notes the AI wrote with **Read the chat**, and while reading a chat for **Ask about a chat**
 - your voice picks, speed, and where you stopped listening, for each chat
 
 Your exports are only ever read. To start fresh, stop the app and delete `data/meta-rewind.db`. Older versions kept some of this in the browser; it moves into the database by itself.

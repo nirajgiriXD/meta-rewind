@@ -11,7 +11,8 @@ const { Store } = await import('../server/store.ts');
 const { exchangesOf, measure, similar, toTurns } = await import('../server/sim/persona.ts');
 const { parseReply, profile, reply } = await import('../server/sim/simulator.ts');
 const { streamChat } = await import('../server/sim/llm.ts');
-const { ask, buildIndex, chatParts, findExcerpts, parseNotes } = await import('../server/sim/ask.ts');
+const { readParts } = await import('../server/saved.ts');
+const { ask, buildIndex, chatParts, fewAtOnce, findExcerpts, parseNotes, parsePick, shortNames } = await import('../server/sim/ask.ts');
 
 const MIN = 60_000;
 let n = 0;
@@ -106,7 +107,44 @@ test('cuts the whole chat into numbered parts that leave nothing out', () => {
   assert.ok(parts.length > 1, 'a long chat needs several parts');
   assert.ok(parts.every((p) => p.text.length <= 1500));
   assert.deepEqual(parts.flatMap((p) => p.lines.map((l) => l.index)), idx.lines.map((l) => l.index), 'every message, once, in order');
-  assert.match(parts[0].text, /^--- \d+ \w+ \d{4} ---\n#0 Me: message number 0/);
+  assert.match(parts[0].text, /^--- \d+ \w+ \d{4} ---\n#1 Me: message number 0/);
+  for (const p of parts) assert.deepEqual([...p.rows], p.lines.map((l, i) => [i + 1, l.index]), 'row numbers lead back to the messages');
+});
+
+test('puts messages sent in a row on one row, and shortens names', () => {
+  const burst = [msg('Bo Lee', 'hey', 0), msg('Bo Lee', 'are you free tonight', 1), msg('Bo Lee', 'or not', 2), msg('Ava Stone', 'yes', 3), msg('Ava Stone', 'why', 60)];
+  const [part, ...rest] = chatParts(buildIndex(burst), 1500, shortNames(['Bo Lee', 'Ava Stone']));
+  assert.equal(rest.length, 0);
+  assert.deepEqual(part.text.split('\n').slice(1), ['#1 B: hey / are you free tonight / or not', '#2 A: yes', '#3 A: why']);
+  assert.deepEqual([...part.rows], [[1, 1], [2, 3], [3, 4]], 'a row points at the message that says the most');
+  assert.equal(part.lines.length, 5);
+  assert.deepEqual([...shortNames(['Bo Lee', 'Ben Ray']).values()], ['Bo', 'Ben'], 'same first letter');
+  assert.deepEqual([...shortNames(['Bo Lee', 'Bo Ray', 'Ava Stone']).values()], ['Bo Lee', 'Bo Ray', 'Ava Stone'], 'same first name');
+});
+
+test('runs a few jobs at once, and tries a failed one again on its own', async () => {
+  let now = 0;
+  let most = 0;
+  const tries = [0, 0, 0, 0, 0, 0];
+  const jobs = tries.map((_, i) => async () => {
+    most = Math.max(most, ++now);
+    const alone = now === 1;
+    await new Promise((r) => setTimeout(r, 5));
+    now--;
+    if (++tries[i] === 1 && i === 2) throw new Error('no room');
+    if (tries[i] === 2) assert.ok(alone, 'tried again alone');
+    return i * 10;
+  });
+  const got = await collect(fewAtOnce(jobs, 3));
+  assert.deepEqual(got.map((r) => [r.i, r.value]).sort((a, b) => a[0] - b[0]), [[0, 0], [1, 10], [2, 20], [3, 30], [4, 40], [5, 50]]);
+  assert.equal(most, 3);
+  assert.deepEqual(tries, [1, 1, 2, 1, 1, 1]);
+  await assert.rejects(collect(fewAtOnce([async () => { throw new Error('broken'); }], 3)), /broken/);
+  // Stopping stops the jobs that are running too.
+  const stop = new AbortController();
+  const waiting = collect(fewAtOnce([0, 1].map(() => (s: AbortSignal) => new Promise<number>((_, no) => s.addEventListener('abort', () => no(new Error('stopped'))))), 2, stop.signal));
+  stop.abort();
+  assert.deepEqual(await waiting, []);
 });
 
 test('reads the notes the AI took, and drops message numbers it made up', () => {
@@ -117,6 +155,13 @@ test('reads the notes the AI took, and drops message numbers it made up', () => 
     { text: 'also and', refs: [13] },
   ]);
   assert.deepEqual(parseNotes('NONE', new Set([1])), []);
+});
+
+test('reads which notes the AI picked, and the words to search for', () => {
+  const known = (n: number) => n <= 20;
+  assert.deepEqual(parsePick('NOTES: 12, 5, 99, 12\nWORDS: school, Campus, the, padhna', known), { notes: [12, 5], words: ['school', 'campus', 'padhna'] });
+  assert.deepEqual(parsePick('**NOTES:** NONE\n**WORDS:** NONE', known), { notes: [], words: [] });
+  assert.deepEqual(parsePick('I am not sure 4', known), { notes: [], words: [] });
 });
 
 // ---------------------------------------------------------------- with the sample exports
@@ -178,6 +223,8 @@ let server: http.Server;
 let lastBody: { messages: { role: string; content: string }[]; max_tokens?: number; reasoning_effort?: string } | null = null;
 let strict = false; // turns down fields it does not know, as some servers do
 let calls = 0;
+let reading = ''; // the answer to a reading prompt
+let reads = 0;
 before(async () => {
   server = http.createServer((req, res) => {
     if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'nomic-embed' }, { id: 'tiny-chat' }] }));
@@ -188,6 +235,11 @@ before(async () => {
       calls++;
       if (strict && lastBody?.reasoning_effort) return res.writeHead(400).end('unknown field');
       res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      if (reading && lastBody?.messages[1].content.includes('PART OF THE CHAT')) {
+        reads++;
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: reading } }] })}\n\n`);
+        return res.end('data: [DONE]\n\n');
+      }
       // A reasoning model: its thinking arrives split across chunks and must not show.
       for (const piece of ['<thi', 'nk>secret plan</th', 'ink>ya', ' ya\nha', 'haha']) {
         res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: piece } }] })}\n\n`);
@@ -233,12 +285,20 @@ test('streams an answer from a local server and drops the thinking', async () =>
   delete process.env.LLM_BASE_URL;
 });
 
-test('answers a question after reading the whole chat, part by part, with a local server', async () => {
+test('reads the whole chat once, and answers every question from the saved notes', async () => {
   process.env.LLM_PROVIDER = 'local';
   process.env.LLM_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
   const t = someChat();
-  const events = await collect(ask(store, t.id, { question: 'who is more outgoing?', history: [{ question: 'hi?', answer: 'hello [1]' }] }));
-  assert.ok(events.some((e) => e.type === 'status' && /^Reading part 1 of \d+/.test(e.text)));
+  const question = { question: 'who is more outgoing?', history: [{ question: 'hi?', answer: 'hello [1]' }] };
+  reading = 'sorry, what?'; // neither notes nor NONE: not kept
+  await collect(ask(store, t.id, question));
+  assert.equal(readParts(t.id).size, 0);
+  reading = '- They greet each other (#1)';
+  reads = 0;
+  const events = await collect(ask(store, t.id, question));
+  assert.ok(events.some((e) => e.type === 'status' && /^Reading the chat, only this once: part 1 of \d+/.test(e.text)));
+  assert.ok(reads >= 1);
+  assert.equal(readParts(t.id).size, reads);
   const progress = events.filter((e) => e.type === 'progress');
   assert.ok(progress.length >= 2 && progress.at(-1)?.type === 'progress' && progress.at(-1)!.done === progress.at(-1)!.total, 'progress ends full');
   const done = events.at(-1);
@@ -248,7 +308,17 @@ test('answers a question after reading the whole chat, part by part, with a loca
   const system = lastBody!.messages[0].content;
   assert.match(system, /PEOPLE \(numbers measured/);
   assert.match(system, /NOTES FROM READING THE WHOLE CHAT/);
+  assert.match(system, /\[1\] .*They greet each other/);
+  assert.match(system, /MESSAGES FOUND BY SEARCHING/);
   assert.deepEqual(lastBody!.messages.slice(1).map((m) => m.content), ['hi?', 'hello', 'who is more outgoing?']);
+  // The next question reads nothing again.
+  reads = 0;
+  const next = await collect(ask(store, t.id, { question: 'what do they do?', history: [] }));
+  assert.equal(next.at(-1)?.type, 'done');
+  assert.equal(reads, 0);
+  assert.ok(!next.some((e) => e.type === 'status' && /^Reading/.test(e.text)));
+  assert.match(lastBody!.messages[0].content, /They greet each other/);
+  reading = '';
   delete process.env.LLM_PROVIDER;
   delete process.env.LLM_BASE_URL;
 });

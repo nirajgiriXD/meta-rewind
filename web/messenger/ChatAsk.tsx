@@ -253,7 +253,7 @@ export function ChatAsk({ thread, onJump, onClose }: { thread: ThreadSummary; on
           <div className="ask-intro">
             <span className="ask-hero"><MessageCircleQuestionMark size={26} /></span>
             <h3>What do you want to know?</h3>
-            <p>Ask anything about your chat with {who}. The AI reads every message, then answers with links to the real ones.</p>
+            <p>Ask anything about your chat with {who}. The first time, the AI reads every message, which takes a few minutes. After that, answers come fast, with links to the real messages.</p>
             <div className="ask-ideas">
               {suggestions(thread, others).map((s) => (
                 <button key={s} onClick={() => askNow(s)} disabled={busy || off}>

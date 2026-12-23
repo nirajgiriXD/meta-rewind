@@ -2,7 +2,7 @@
 //
 // Everything you do in the app is kept here: settings (theme, pane widths), the chat you last
 // opened, the questions you asked about a chat, your AI chat conversations, and the notes the
-// AI wrote about people ("Read the chat"). Your exports themselves are only ever read.
+// AI wrote about people ("Read the chat") and about each part of a chat ("Ask about this chat"). Your exports themselves are only ever read.
 //
 // Uses node:sqlite, which ships with Node, so there is nothing to install. Each change to the
 // tables is one more entry in MIGRATIONS; PRAGMA user_version records how many have run.
@@ -50,6 +50,15 @@ const MIGRATIONS: string[] = [
     model      TEXT,
     notes      TEXT NOT NULL,              -- JSON: { person: notes }
     updated_at INTEGER NOT NULL
+  );
+  `,
+  `
+  CREATE TABLE read_parts (                -- what the AI noted while reading a chat for "Ask"
+    thread_id  TEXT NOT NULL,
+    hash       TEXT NOT NULL,              -- of the part's text: a changed part is read again
+    notes      TEXT NOT NULL,              -- JSON: Note[], refs are row numbers in the part
+    read_at    INTEGER NOT NULL,
+    PRIMARY KEY (thread_id, hash)
   );
   `,
 ];

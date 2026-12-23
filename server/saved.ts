@@ -168,3 +168,29 @@ export function writeNotes(threadId: string, saved: SavedNotes): void {
     .prepare('INSERT INTO person_notes (thread_id, sig, model, notes, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (thread_id) DO UPDATE SET sig = excluded.sig, model = excluded.model, notes = excluded.notes, updated_at = excluded.updated_at')
     .run(threadId, saved.sig, saved.model ?? null, JSON.stringify(saved.notes), Date.now());
 }
+
+// ---------------------------------------------------------------- what the AI read for "Ask"
+
+/** Something the AI noted while reading, and the rows or messages that show it. */
+export interface Note {
+  text: string;
+  refs: number[];
+}
+
+/** The notes on each part of the chat read so far, by the hash of the part's text. */
+export function readParts(threadId: string): Map<string, Note[]> {
+  const rows = db().prepare('SELECT hash, notes FROM read_parts WHERE thread_id = ?').all(threadId) as { hash: string; notes: string }[];
+  return new Map(rows.map((r) => [r.hash, json<Note[]>(r.notes, [])]));
+}
+
+export function writePart(threadId: string, hash: string, notes: Note[]): void {
+  db()
+    .prepare('INSERT INTO read_parts (thread_id, hash, notes, read_at) VALUES (?, ?, ?, ?) ON CONFLICT (thread_id, hash) DO UPDATE SET notes = excluded.notes, read_at = excluded.read_at')
+    .run(threadId, hash, JSON.stringify(notes), Date.now());
+}
+
+export function dropParts(threadId: string, hashes: string[]): void {
+  const d = db();
+  const drop = d.prepare('DELETE FROM read_parts WHERE thread_id = ? AND hash = ?');
+  tx(d, () => hashes.forEach((h) => drop.run(threadId, h)));
+}
