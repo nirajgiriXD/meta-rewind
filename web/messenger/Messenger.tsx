@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'reac
 import type { ChatApp, Message, ThreadPage, ThreadSummary } from '../../server/types.ts';
 import { keyFromHash, messageKey } from '../../server/message-key.ts';
 import { get, useApi } from '../api.ts';
+import { pref, setPref } from '../saved.ts';
 import { ErrorBox, Spinner } from '../components/Spinner.tsx';
 import { MessengerMark } from '../components/Marks.tsx';
 import { ChatList } from './ChatList.tsx';
@@ -31,11 +32,23 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
       return next;
     });
   // Only the open chat is fetched here; the list on the left loads itself page by page.
-  // With no chat in the address, open the most recent one.
-  const { data: newest, error: newestError } = useApi<ThreadPage>(threadId ? null : `/api/threads?app=${app}&limit=1`);
-  const activeId = threadId ?? newest?.threads[0]?.id;
+  // With no chat in the address, open the one you last opened, or else the most recent one.
+  const lastKey = `lastChat.${app}`;
+  const [last, setLast] = useState(() => pref<string>(lastKey) ?? null);
+  const { data: newest, error: newestError } = useApi<ThreadPage>(threadId || last ? null : `/api/threads?app=${app}&limit=1`);
+  const activeId = threadId ?? last ?? newest?.threads[0]?.id;
   const { data: active, error: activeError } = useApi<ThreadSummary>(activeId ? `/api/threads/${activeId}` : null);
   const error = newestError ?? activeError;
+  useEffect(() => {
+    if (threadId && active?.id === threadId && pref(lastKey) !== threadId) setPref(lastKey, threadId);
+  }, [threadId, active?.id, lastKey]);
+  // The remembered chat is gone from the exports: forget it and open the most recent one.
+  useEffect(() => {
+    if (!threadId && last && activeError) {
+      setPref(lastKey, null);
+      setLast(null);
+    }
+  }, [threadId, last, activeError, lastKey]);
   const [panel, setPanel] = useState<'info' | 'search' | 'ask' | null>(null);
   const [askSim, setAskSim] = useState(false);
   const cancelSim = useCallback(() => setAskSim(false), []);
@@ -94,7 +107,7 @@ export function ChatScreen({ app, base, title, variant }: { app: ChatApp; base: 
 
   const at = params.get('at');
   const startAt = linkedIndex ?? (at !== null ? Number(at) : undefined);
-  const waiting = !error && (resolving || (threadId ? !active : !newest || (!!activeId && !active)));
+  const waiting = !error && (resolving || (threadId || last ? !active : !newest || (!!activeId && !active)));
 
   return (
     <ChatGalleryContext.Provider value={gallery.open}>

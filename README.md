@@ -73,7 +73,7 @@ If you add or replace folders in `data/`, restart the app.
 Open any chat and press the ✨ button at the top. You write, and an AI answers the way the other person (or people, in a group) texted you.
 
 - First, plain code reads the whole chat and measures how each person texts: message length, how many messages in a row, emoji, how they laugh, favourite words, which script they write in.
-- **Read the chat** lets the AI read samples of each person once and write short notes about them. The notes are saved in `data/.cache/sim/`, so this runs once per chat.
+- **Read the chat** lets the AI read samples of each person once and write short notes about them. The notes are saved in the app's database, so this runs once per chat.
 - For every message you send, the app finds the moments in your real chat that look most like it, and shows the AI how that person really answered.
 
 It needs an AI model running on your own computer. Your chats are never sent anywhere else.
@@ -84,7 +84,7 @@ It needs an AI model running on your own computer. Your chats are never sent any
 
 To choose a server or model, copy `.env.example` to `.env.local` and change it, then restart the app.
 
-The simulated messages are kept in your browser only. They are never added to your export.
+The simulated messages are kept in the app's database. They are never added to your export.
 
 ## Ask about a chat
 
@@ -95,6 +95,17 @@ Open any chat and press the **?** button at the top. Ask anything: "Where did he
 - Each question can be copied, edited (it is asked again) or deleted. Each answer can be copied or asked again.
 
 It uses the same local AI as the AI copy. Reading a long chat is slow: one AI call per part. `LLM_ASK_CHARS` in `.env.local` sets how big a part is (default 16000 characters). A bigger number means fewer parts, so it goes faster, if your model's context window has room.
+
+## Your app data
+
+What you do in the app is saved in one file, `data/meta-rewind.db` (SQLite, built into Node, so nothing to install):
+
+- settings: light or dark, the width of the chat panes, and the chat you last opened (it opens again next time)
+- the questions you asked about each chat, and their answers
+- your AI chat conversations
+- the notes the AI wrote with **Read the chat**
+
+Your exports are only ever read. To start fresh, stop the app and delete `data/meta-rewind.db`. Older versions kept some of this in the browser; it moves into the database by itself.
 
 ## Tests
 

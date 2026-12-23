@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'react';
 import { BookOpen, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
 import type { ChatProfile, PersonStyle, SimEvent, SimMessage, SimStatus } from '../../server/sim/types.ts';
@@ -7,27 +7,16 @@ import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
 import { Spinner } from '../components/Spinner.tsx';
 import { plural } from '../util.ts';
 import { MessageRow, type Variant } from './MessageRow.tsx';
+import { useSaved } from '../saved.ts';
+import type { SavedSim } from '../../server/saved.ts';
 import '../styles/sim.css';
 
 // Chat with an AI copy of the people in a real chat. The server measures how they text and
-// answers in their style (server/sim). Simulated messages live only in this browser.
+// answers in their style (server/sim). Simulated messages are kept in the app's database
+// (web/saved.ts), never in the export.
 
 const REAL_TAIL = 8;
-const store = (id: string) => `meta-rewind-sim:${id}`;
-
-interface Saved {
-  as: string[];
-  messages: SimMessage[];
-}
-
-function loadSaved(id: string): Saved | null {
-  try {
-    const s = JSON.parse(localStorage.getItem(store(id)) ?? 'null') as Saved | null;
-    return s && Array.isArray(s.messages) ? s : null;
-  } catch {
-    return null;
-  }
-}
+const NO_SIM: SavedSim = { as: [], messages: [] };
 
 /** Reads server-sent events from a fetch response. */
 export async function* readEvents(res: Response): AsyncGenerator<SimEvent> {
@@ -76,9 +65,16 @@ export function SimChat({ thread, variant, onExit }: { thread: ThreadSummary; va
   const [profile, setProfile] = useState<ChatProfile | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [tail, setTail] = useState<Message[]>([]);
-  const saved = useMemo(() => loadSaved(thread.id), [thread.id]);
-  const [as, setAs] = useState<string[]>(saved?.as ?? []);
-  const [messages, setMessages] = useState<SimMessage[]>(saved?.messages ?? []);
+  const [saved, setSaved, ready] = useSaved<SavedSim>(`/api/saved/sim/${thread.id}`, NO_SIM, {
+    legacy: `meta-rewind-sim:${thread.id}`,
+    isEmpty: (x) => !x.messages.length && !x.as.length,
+  });
+  const { as, messages } = saved;
+  const setAs = (next: string[]) => setSaved((x) => ({ ...x, as: next }));
+  const setMessages = useCallback(
+    (next: SetStateAction<SimMessage[]>) => setSaved((x) => ({ ...x, messages: typeof next === 'function' ? next(x.messages) : next })),
+    [setSaved],
+  );
   const [draft, setDraft] = useState('');
   const [partial, setPartial] = useState<string | null>(null); // text the AI is writing right now
   const [busy, setBusy] = useState<'reply' | 'understand' | null>(null);
@@ -109,13 +105,6 @@ export function SimChat({ thread, variant, onExit }: { thread: ThreadSummary; va
   const people = profile?.people ?? [];
   const cast = as.filter((n) => people.some((p) => p.name === n));
   const players = cast.length ? cast : people.map((p) => p.name);
-
-  useEffect(() => {
-    try {
-      if (messages.length || as.length) localStorage.setItem(store(thread.id), JSON.stringify({ as, messages } satisfies Saved));
-      else localStorage.removeItem(store(thread.id));
-    } catch { /* storage full or blocked: the chat still works, it just is not kept */ }
-  }, [thread.id, as, messages]);
 
   // Always show the newest messages.
   useEffect(() => {
@@ -154,12 +143,12 @@ export function SimChat({ thread, variant, onExit }: { thread: ThreadSummary; va
         }
       }
     },
-    [thread.id, cast],
+    [thread.id, cast, setMessages],
   );
 
   const send = () => {
     const text = draft.trim();
-    if (!text || !profile || busy) return;
+    if (!text || !profile || busy || !ready) return;
     const next = [...messages, ...text.split(/\n+/).map((t, i) => ({ sender: profile.owner, text: t.trim(), time: Date.now() + i })).filter((m) => m.text)];
     setMessages(next);
     setDraft('');

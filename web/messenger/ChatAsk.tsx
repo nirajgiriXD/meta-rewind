@@ -5,21 +5,21 @@ import type { AskSource, AskTurn, SimStatus } from '../../server/sim/types.ts';
 import { useIsMe } from '../owner.tsx';
 import { fullDate } from '../util.ts';
 import { AiLine, readEvents } from './SimChat.tsx';
+import { useSaved } from '../saved.ts';
+import type { SavedAsk } from '../../server/saved.ts';
 import '../styles/sim.css';
 
 // Ask the local AI questions about the open chat (server/sim/ask.ts). The answer cites the
-// real messages it used as [1], [2]…; clicking one jumps there. Kept in this browser only.
+// real messages it used as [1], [2]…; clicking one jumps there. Kept in the app's database
+// (web/saved.ts).
 // Each question can be copied, edited (which asks it again and drops the answers after it) or
 // deleted, and each answer copied or asked again.
 
-interface Asked {
-  question: string;
-  answer: string;
-  sources: AskSource[];
-  error?: string;
-}
+type Asked = SavedAsk;
 
-const store = (id: string) => `meta-rewind-ask:${id}`;
+const NONE: Asked[] = [];
+// Only finished questions are kept, and the newest 30.
+const keep = (xs: Asked[]) => xs.filter((x) => x.answer || x.error).slice(-30);
 const noCites = (s: string) => s.replace(/\*\*/g, '').replace(/\s*\[\d+(?:\s*,\s*\d+)*\]/g, '');
 
 /** A small button that copies text, and shows a tick for a moment after. */
@@ -83,15 +83,6 @@ function EditQuestion({ text, later, onCancel, onSend }: { text: string; later: 
   );
 }
 
-function loadSaved(id: string): Asked[] {
-  try {
-    const s = JSON.parse(localStorage.getItem(store(id)) ?? '[]') as Asked[];
-    return Array.isArray(s) ? s.filter((x) => typeof x?.question === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
 function suggestions(thread: ThreadSummary, others: string[]): string[] {
   if (thread.isGroup) return ['Who is the most outgoing here?', 'Who is the quietest?', 'Who usually starts the conversation?', 'What nicknames do people use here?', 'What do we talk about most?'];
   const first = (others[0] ?? thread.title).split(/\s+/)[0];
@@ -146,7 +137,11 @@ function Sources({ sources, onJump }: { sources: AskSource[]; onJump: (i: number
 export function ChatAsk({ thread, onJump, onClose }: { thread: ThreadSummary; onJump: (i: number) => void; onClose: () => void }) {
   const isMe = useIsMe();
   const [status, setStatus] = useState<SimStatus | null>(null);
-  const [items, setItems] = useState<Asked[]>(() => loadSaved(thread.id));
+  const [items, setItems, ready] = useSaved<Asked[]>(`/api/saved/ask/${thread.id}`, NONE, {
+    legacy: `meta-rewind-ask:${thread.id}`,
+    isEmpty: (xs) => !xs.length,
+    prepare: keep,
+  });
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<string | null>(null);
@@ -167,14 +162,6 @@ export function ChatAsk({ thread, onJump, onClose }: { thread: ThreadSummary; on
   }, []);
 
   useEffect(() => {
-    try {
-      const done = items.filter((x) => x.answer || x.error);
-      if (done.length) localStorage.setItem(store(thread.id), JSON.stringify(done.slice(-30)));
-      else localStorage.removeItem(store(thread.id));
-    } catch { /* storage full or blocked: answers just are not kept */ }
-  }, [thread.id, items]);
-
-  useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [items, step]);
@@ -187,9 +174,9 @@ export function ChatAsk({ thread, onJump, onClose }: { thread: ThreadSummary; on
 
   /** Asks a question. With `at`, it takes the place of question `at`, and the ones after it go. */
   const askNow = async (question: string, at = items.length) => {
-    if (!question || busy) return;
+    if (!question || busy || !ready) return;
     const history: AskTurn[] = items.slice(0, at).filter((x) => x.answer && !x.error).slice(-4).map((x) => ({ question: x.question, answer: x.answer }));
-    setItems((xs) => [...xs.slice(0, at), { question, answer: '', sources: [] }]);
+    setItems((xs) => [...xs.slice(0, at), { question, answer: '', sources: [], asked: Date.now() }]);
     setEditing(null);
     if (at === items.length) setDraft('');
     const ctl = new AbortController();
@@ -267,7 +254,8 @@ export function ChatAsk({ thread, onJump, onClose }: { thread: ThreadSummary; on
         <button className="panel-btn" onClick={onClose} title="Close" aria-label="Close"><X size={18} /></button>
       </header>
       <div className="ask-scroll" ref={scroller}>
-        {!items.length && (
+        {!ready && <div className="sim-reading ask-step"><span className="spinner sim-spin" aria-hidden /> Loading…</div>}
+        {ready && !items.length && (
           <div className="ask-intro">
             <span className="ask-hero"><MessageCircleQuestionMark size={26} /></span>
             <h3>What do you want to know?</h3>

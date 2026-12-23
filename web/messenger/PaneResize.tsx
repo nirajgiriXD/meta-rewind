@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
+import { pref, setPref } from '../saved.ts';
 
 /** A side pane of the chat app whose width can be dragged. */
 export type Pane = 'list' | 'panel';
@@ -9,11 +10,11 @@ const LIMITS: Record<Pane, { min: number; max: number; base: number }> = {
 };
 /** The chat in the middle never gets narrower than this. */
 const CHAT_MIN = 360;
-const store = (pane: Pane) => `chat-pane-w:${pane}`;
+const key = (pane: Pane) => `pane.${pane}`;
 const cssVar = (pane: Pane) => `--${pane}-w`;
 
 function saved(pane: Pane): number | null {
-  const n = Number(localStorage.getItem(store(pane)));
+  const n = Number(pref(key(pane)));
   return n > 0 ? n : null;
 }
 
@@ -53,7 +54,7 @@ export function PaneResizer({ pane, app }: { pane: Pane; app: RefObject<HTMLElem
     const width = Math.round(Math.min(max, Math.max(min, w)));
     el.style.setProperty(cssVar(pane), `${width}px`);
     bar.current?.setAttribute('aria-valuenow', String(width));
-    if (keep) localStorage.setItem(store(pane), String(width));
+    if (keep) setPref(key(pane), width);
   };
 
   const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -96,7 +97,7 @@ export function PaneResizer({ pane, app }: { pane: Pane; app: RefObject<HTMLElem
 
   const reset = () => {
     app.current?.style.removeProperty(cssVar(pane));
-    localStorage.removeItem(store(pane));
+    setPref(key(pane), null);
     bar.current?.setAttribute('aria-valuenow', String(base));
   };
 

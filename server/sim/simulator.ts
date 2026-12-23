@@ -2,18 +2,17 @@
 //
 // 1. measure  - code reads the whole chat and measures how each person texts (persona.ts)
 // 2. notes    - the local AI reads samples of each person once and writes short notes; saved
-//               in data/.cache/sim so this runs once per chat (and again when the chat changes)
+//               in the app's database (server/saved.ts) so this runs once per chat (and again
+//               when the chat changes)
 // 3. reply    - for each new message, the most similar real moments are looked up, and the
 //               AI answers as that person, given their measured style, its notes, those real
 //               examples and the end of the real chat
 //
 // The app owns everything: the AI only writes text, and nothing it writes goes into the export.
 
-import fs from 'node:fs';
-import path from 'node:path';
-import { DATA_DIR } from '../scan.ts';
 import type { Store } from '../store.ts';
 import type { Message, ThreadSummary } from '../types.ts';
+import { readNotes, writeNotes } from '../saved.ts';
 import { complete, isEcho, streamChat, type ChatTurn } from './llm.ts';
 import { exchangesOf, measure, similar, toTurns, typed, type Exchange, type Turn } from './persona.ts';
 import type { ChatProfile, PersonStyle, SimEvent, SimMessage } from './types.ts';
@@ -26,7 +25,6 @@ export interface Measured {
   owner: string; // how you appear as a sender in this chat
 }
 
-const NOTES_DIR = path.join(DATA_DIR, '.cache', 'sim');
 const MAX_PEOPLE_NOTES = 6;
 const g = globalThis as typeof globalThis & { __metaRewindSim?: Map<string, Measured> };
 const measured = (g.__metaRewindSim ??= new Map());
@@ -66,31 +64,6 @@ export function load(store: Store, id: string): Measured | null {
   };
   measured.set(id, m);
   return m;
-}
-
-// ---------------------------------------------------------------- notes (saved per chat)
-
-interface SavedNotes {
-  sig: string;
-  model?: string;
-  notes: Record<string, string>;
-}
-
-const notesFile = (id: string) => path.join(NOTES_DIR, `${id.replace(/[^\w-]/g, '_')}.json`);
-
-export function readNotes(id: string): SavedNotes | null {
-  try {
-    return JSON.parse(fs.readFileSync(notesFile(id), 'utf8')) as SavedNotes;
-  } catch {
-    return null;
-  }
-}
-
-function writeNotes(id: string, saved: SavedNotes) {
-  fs.mkdirSync(NOTES_DIR, { recursive: true });
-  const file = notesFile(id);
-  fs.writeFileSync(`${file}.tmp`, JSON.stringify(saved, null, 1));
-  fs.renameSync(`${file}.tmp`, file);
 }
 
 export function profile(store: Store, id: string): ChatProfile | null {

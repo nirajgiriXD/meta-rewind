@@ -18,7 +18,8 @@ import type { Store } from '../store.ts';
 import type { Message } from '../types.ts';
 import { complete, isEcho, streamChat, type ChatTurn } from './llm.ts';
 import { STOP, typed, words, type Turn } from './persona.ts';
-import { load, readNotes, type Measured } from './simulator.ts';
+import { readNotes } from '../saved.ts';
+import { load, type Measured } from './simulator.ts';
 import type { AskSource, AskTurn, PersonStyle, SimEvent } from './types.ts';
 
 /** One message that has text, and where it sits in the chat. */
