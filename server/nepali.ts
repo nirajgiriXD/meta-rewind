@@ -177,8 +177,9 @@ export function spellOut(word: string): string {
 
 export type Source = 'nepali' | 'english' | 'ending' | 'loose' | 'guess-en' | 'guess-ne';
 
-// Laughs and hums, however long: "hahhaaa", "ummmm".
-const SOUNDS: [RegExp, string][] = [[/^(h+a+){2,}h*$|^(a*ha+){2,}h*$/, 'हाहा'], [/^(h+[ie]+){2,}h*$/, 'हिहि'], [/^u+m+h*$/, 'उम्'], [/^h+m+$/, 'हम्']];
+// Laughs and hums, however long: "hahhaaa", "ummmm". Each pattern can fit a word in one way only:
+// otherwise a long "hahaha…lol" is tried in millions of ways and stops the server.
+const SOUNDS: [RegExp, string][] = [[/^a*(h+a+){2,}h*$/, 'हाहा'], [/^(h+[ie]+){2,}h*$/, 'हिहि'], [/^u+m+h*$/, 'उम्'], [/^h+m+$/, 'हम्']];
 
 function look(word: string): { text: string; from: Source; sure: boolean } {
   const l = lex();

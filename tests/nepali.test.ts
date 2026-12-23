@@ -33,6 +33,13 @@ test('spells out words no list knows', () => {
   assert.equal(spellOut('bhir'), 'भिर');
 });
 
+test('hears a laugh of any length, and is quick about words that only start like one', () => {
+  for (const w of ['haha', 'hahhaaa', 'ahahaha', 'haaahahh']) assert.equal(toNepali(w), 'हाहा', w);
+  const started = Date.now();
+  toNepali(`${'haa'.repeat(200)}lol`);
+  assert.ok(Date.now() - started < 1000);
+});
+
 test('knows a Nepali chat from an English one', () => {
   assert.equal(isNepali(['k xa', 'thikai xa', 'laptop kinyo']), true);
   assert.equal(isNepali(['how are you', 'I am fine, thanks']), false);

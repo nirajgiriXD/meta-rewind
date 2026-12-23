@@ -51,7 +51,11 @@ function useTts(threadId: string, need: string): { info: TtsInfo | null; failed:
           setFailed(false);
           if (Object.values(s.engines).some((e) => e.state === 'loading')) timer = setTimeout(() => check(false), 800);
         })
-        .catch(() => live && setFailed(true));
+        .catch(() => {
+          if (!live) return;
+          setFailed(true);
+          timer = setTimeout(() => check(first), 4000); // the server may only be restarting
+        });
     check(true);
     return () => {
       live = false;
@@ -330,7 +334,7 @@ export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
         {problem && <p className="listen-problem" role="alert">{problem}</p>}
         <footer className="listen-setup-foot">
           <div className="listen-status" role="status">
-            {failed ? <p className="listen-model bad">The app’s server is not answering.</p>
+            {failed ? <p className="listen-model bad">The app’s server is not answering. Trying again…</p>
               : !info ? <p className="listen-model"><Loader size={14} className="listen-spin" /> Finding the voices…</p>
               : wanted.map((l) => <ModelLine key={l} info={info.engines[l]} lang={l} />)}
           </div>
@@ -427,8 +431,11 @@ export function ListenPlayer({ thread, settings, start, onLine, onClose }: {
         if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? r.statusText);
         return r.blob();
       });
-      blob.catch(() => {});
       cache.current.set(line.index, { ctl, blob });
+      // Do not keep a failed one, so Play can ask again.
+      blob.catch(() => {
+        if (cache.current.get(line.index)?.blob === blob) cache.current.delete(line.index);
+      });
       return blob;
     },
     [voiceOf],
@@ -517,12 +524,15 @@ export function ListenPlayer({ thread, settings, start, onLine, onClose }: {
 
   const go = (d: number) => {
     setError(null);
+    if (error) more();
     setPos((p) => Math.max(0, Math.min(lines.length - (done ? 1 : 0), p + d)));
     setPlaying(true);
   };
   const toggle = () => {
     setError(null);
-    if (!line && done) {
+    if (error) more();
+    if (error && !line && !done) setPlaying(true); // goes on when the messages are here
+    else if (!line && done) {
       setPos(0);
       setPlaying(true);
     } else setPlaying((p) => !p);
