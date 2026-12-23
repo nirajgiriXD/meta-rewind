@@ -35,7 +35,11 @@ function exists(p: string): boolean {
 /** Paths in these pages are relative to the export root (pages set <base href="../../">).
  *  Fall back to the page's own folder if that file does not exist. */
 export function resolveRel(src: Source, pageRel: string, href: string): string {
-  const clean = decodeURIComponent(href.split('#')[0].split('?')[0]).replace(/^\.\//, '');
+  let clean = href.split('#')[0].split('?')[0];
+  try {
+    clean = decodeURIComponent(clean);
+  } catch { /* a plain "%" in the file name ("50% off.jpg"): use the name as it is */ }
+  clean = clean.replace(/^\.\//, '');
   if (exists(path.join(src.root, clean))) return clean;
   const local = path.posix.join(path.posix.dirname(pageRel.replace(/\\/g, '/')), clean);
   return exists(path.join(src.root, local)) ? local : clean;

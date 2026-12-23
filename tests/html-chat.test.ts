@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
+import { resolveRel } from '../server/parse/dyi-html.ts';
 import { parseHtmlThread } from '../server/parse/messages.ts';
 import type { Source } from '../server/scan.ts';
 import { FIXTURES } from './helpers.ts';
@@ -27,4 +28,9 @@ test('reads a chat page from an HTML export', () => {
   assert.equal(unsent.kind, 'unsent');
   assert.equal(last.reactions.length, 1);
   assert.deepEqual({ emoji: last.reactions[0].emoji, actor: last.reactions[0].actor }, { emoji: '❤', actor: 'Alice Example' });
+});
+
+test('reads links to files with a plain % in their name', () => {
+  assert.equal(resolveRel(src, 'page.html', 'media/50% off.jpg'), 'media/50% off.jpg');
+  assert.equal(resolveRel(src, 'page.html', './media/a%20b.jpg?x=1'), 'media/a b.jpg');
 });

@@ -32,9 +32,12 @@ const TITLE_KEYS = ['title', 'name', 'value', 'full_name', 'username'];
 const PLAIN_KEYS = new Set(['name', 'value']);
 const WRAPPERS = new Set(['data', 'string_map_data', 'string_list_data']);
 
+const toMs = (t: number) => (t < 1e12 ? t * 1000 : t);
+
 export function jsonToEntry(src: Source, item: Json): Entry {
   const entry: Entry = { text: [], fields: [], media: [], links: [] };
   const media: MediaRef[] = entry.media;
+  let ownTime: number | undefined;
   const walk = (v: Json, label: string, inherited = false) => {
     if (v === null || v === undefined || v === '') return;
     if (Array.isArray(v)) return v.forEach((x) => walk(x, label, inherited));
@@ -49,8 +52,7 @@ export function jsonToEntry(src: Source, item: Json): Entry {
     const key = label.toLowerCase();
     if (typeof v === 'number' && /timestamp|_time$|^time$|^date/.test(key)) {
       if (v > 1e8) {
-        const ms = v < 1e12 ? v * 1000 : v;
-        if (!entry.time || key === 'timestamp' || key === 'creation_timestamp') entry.time = ms;
+        if (!entry.time || (!ownTime && (key === 'timestamp' || key === 'creation_timestamp'))) entry.time = toMs(v);
       }
       return; // a zero or tiny number here means "no date"
     }
@@ -66,13 +68,25 @@ export function jsonToEntry(src: Source, item: Json): Entry {
     if (key === 'post' || key === 'content' || key === 'description' || key === 'text') return void entry.text.push(s);
     entry.fields.push({ label: humanize(label || 'value'), value: s } satisfies Field);
   };
-  walk(item, '');
+  // The item's own date and title win over those of the photos and comments inside it.
+  let rest = item;
+  if (item && typeof item === 'object' && !Array.isArray(item)) {
+    const { title, timestamp, creation_timestamp, ...others } = item;
+    const time = [timestamp, creation_timestamp].find((t) => typeof t === 'number' && t > 1e8) as number | undefined;
+    if (time) entry.time = ownTime = toMs(time);
+    if (typeof title === 'string' && title) entry.title = fixMojibake(title);
+    rest = others;
+  }
+  walk(rest, '');
   return entry;
 }
 
 export function parseJsonPage(src: Source, rel: string): ParsedPage {
   const data = readJson(src, rel);
-  const list = largestArray(data);
+  // The profile page is one record. The lists in it (emails, schools) are only parts of it.
+  const list = path.basename(rel) === 'profile_information.json' ? null : largestArray(data);
   const entries = list && list.length ? list.map((x) => jsonToEntry(src, x)) : [jsonToEntry(src, data)];
-  return { title: humanize(path.basename(rel)), entries };
+  // Albums are saved as 0.json, 1.json: their real name is inside.
+  const name = data && typeof data === 'object' && !Array.isArray(data) && typeof data.name === 'string' ? fixMojibake(data.name) : '';
+  return { title: name || humanize(path.basename(rel)), entries };
 }

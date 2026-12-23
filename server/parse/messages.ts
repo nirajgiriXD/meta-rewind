@@ -26,14 +26,16 @@ const FOLDERS: Record<string, ThreadFolder> = {
   e2ee_cutover: 'inbox',
 };
 
-const CALL = /\b(call ended|missed (a |your )?(video |audio )?call|started (a |an )?(video |audio )?call|joined the (video )?call|calling you)\b/i;
+const CALL = /\b(call ended|missed (a |your )?(video |audio )?call|started (a |an )?(video |audio )?call|joined the (video )?call|is calling you)\b/i;
+// Notes about calls never speak as "I": "I missed a call from mom" is something a person typed.
+const TYPED = /^(i|i['’]?m|i['’]?ve|we)\b/i;
 const SYSTEM =
-  /(named the group|changed the group (name|photo)|left the group|added .+ to the group|removed .+ from the group|set (the|your|his|her|their) nickname|cleared (the|your) nickname|changed the (chat )?theme|set the (quick reaction|emoji)|changed the (quick reaction|emoji)|pinned a message|unpinned a message|You are now connected|created the group|turned (on|off) |You can now message and call|joined the group|is waiting for you to accept|replied to your story$|reacted .+ to your message|You missed a call from|made .+ an admin|changed the group description)/i;
+  /(named the group|changed the group (name|photo)|left the group|added .+ to the group|removed .+ from the group|set (the|your|his|her|their) nickname|cleared (the|your) nickname|changed the (chat )?theme|set the (quick reaction|emoji)|changed the (quick reaction|emoji)|pinned a message|unpinned a message|You are now connected|created the group|turned (on|off) .{0,30}\b(disappearing messages|vanish mode|encrypt\w+|link sharing|(member|admin) approval|read receipts|message requests)|You can now message and call|joined the group|is waiting for you to accept|replied to your story$|reacted .+ to your message|You missed a call from|made .+ an admin|changed the group description)/i;
 const PLACEHOLDER = /^.{0,80}? sent (an attachment|a link|a photo|\d+ photos|a video|a voice message|a GIF|a sticker|a file)\.?$/i;
 
 function classify(text: string | undefined, media: MediaRef[], share: Share | undefined, unsent: boolean, call: string | undefined): MessageKind {
   if (unsent) return 'unsent';
-  if (call || (text && CALL.test(text) && text.length < 80)) return 'call';
+  if (call || (text && CALL.test(text) && !TYPED.test(text) && text.length < 80)) return 'call';
   if (media.length) return 'media';
   if (share?.url) return 'link';
   if (text && SYSTEM.test(text) && text.length < 160) return 'system';
