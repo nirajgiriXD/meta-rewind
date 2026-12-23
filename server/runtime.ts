@@ -71,17 +71,24 @@ const TYPES: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.htm': 'text/html; charset=utf-8', '.csv': 'text/csv; charset=utf-8',
 };
 
-export const mediaType = (file: string) => TYPES[path.extname(file).toLowerCase()] ?? 'application/octet-stream';
+const UNKNOWN_TYPE = 'application/octet-stream';
+
+export const mediaType = (file: string) => TYPES[path.extname(file).toLowerCase()] ?? UNKNOWN_TYPE;
 
 /** Sends a file like Express's sendFile: type, caching, "not modified" answers and byte ranges (video seeking needs those). */
 export function sendFile(req: Request, file: string, maxAgeSeconds: number): Response {
   const stat = fs.statSync(file);
+  const type = mediaType(file);
   const headers = new Headers({
-    'Content-Type': mediaType(file),
+    'Content-Type': type,
     'Cache-Control': `public, max-age=${maxAgeSeconds}`,
     'Last-Modified': stat.mtime.toUTCString(),
     'Accept-Ranges': 'bytes',
   });
+  // These files came from other people. A web page or SVG among them may not run scripts here,
+  // where it could read every chat.
+  if (type !== UNKNOWN_TYPE) headers.set('X-Content-Type-Options', 'nosniff');
+  if (/html|svg/.test(type)) headers.set('Content-Security-Policy', "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'");
   const since = req.headers.get('if-modified-since');
   if (since && Math.floor(stat.mtimeMs / 1000) <= Math.floor(Date.parse(since) / 1000)) {
     return new Response(null, { status: 304, headers });
