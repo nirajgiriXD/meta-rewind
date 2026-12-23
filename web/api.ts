@@ -3,11 +3,21 @@ import { useEffect, useState } from 'react';
 const cache = new Map<string, unknown>();
 const inflight = new Map<string, Promise<unknown>>();
 
+/** fetch, but when the app's server is not running it says so, not just "Failed to fetch". */
+export async function ask(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (e) {
+    if (init?.signal?.aborted) throw e;
+    throw new Error('The app’s server is not answering. Start it with “npm run dev”, then try again.');
+  }
+}
+
 export async function get<T>(url: string): Promise<T> {
   if (cache.has(url)) return cache.get(url) as T;
   let p = inflight.get(url) as Promise<T> | undefined;
   if (!p) {
-    p = fetch(url).then(async (r) => {
+    p = ask(url).then(async (r) => {
       if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `${r.status} ${r.statusText}`);
       return r.json() as Promise<T>;
     });

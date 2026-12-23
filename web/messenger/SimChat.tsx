@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type SetStateAction } from 'r
 import { BookOpen, RotateCcw, Send, Sparkles, Square, X } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
 import type { ChatProfile, PersonStyle, SimEvent, SimMessage, SimStatus } from '../../server/sim/types.ts';
+import { ask } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
 import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
 import { Spinner } from '../components/Spinner.tsx';
@@ -85,10 +86,12 @@ export function SimChat({ thread, variant, onExit }: { thread: ThreadSummary; va
   const scroller = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
 
+  const [tries, setTries] = useState(0);
   useEffect(() => {
     let live = true;
+    setLoadError(null);
     fetch('/api/sim/status').then((r) => r.json()).then((s: SimStatus) => live && setStatus(s), () => live && setStatus({ ok: false, provider: '?', error: 'Could not ask the server.' }));
-    fetch(`/api/sim/${thread.id}/profile`)
+    ask(`/api/sim/${thread.id}/profile`)
       .then(async (r) => (r.ok ? r.json() : Promise.reject(new Error((await r.json().catch(() => null))?.error ?? r.statusText))))
       .then((p: ChatProfile) => live && setProfile(p), (e: Error) => live && setLoadError(e.message));
     const start = Math.max(0, thread.messageCount - REAL_TAIL);
@@ -99,7 +102,7 @@ export function SimChat({ thread, variant, onExit }: { thread: ThreadSummary; va
       live = false;
       abort.current?.abort();
     };
-  }, [thread.id, thread.messageCount]);
+  }, [thread.id, thread.messageCount, tries]);
 
   // Everyone else in the chat answers unless you pick fewer.
   const people = profile?.people ?? [];
@@ -121,7 +124,7 @@ export function SimChat({ thread, variant, onExit }: { thread: ThreadSummary; va
       setError(null);
       setPartial('');
       try {
-        const res = await fetch(`/api/sim/${thread.id}/reply`, {
+        const res = await ask(`/api/sim/${thread.id}/reply`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ as: cast, transcript }),
@@ -164,7 +167,7 @@ export function SimChat({ thread, variant, onExit }: { thread: ThreadSummary; va
     setError(null);
     setProgress('Starting…');
     try {
-      const res = await fetch(`/api/sim/${thread.id}/understand`, { method: 'POST', signal: ctl.signal });
+      const res = await ask(`/api/sim/${thread.id}/understand`, { method: 'POST', signal: ctl.signal });
       for await (const ev of readEvents(res)) {
         if (ev.type === 'progress') setProgress(ev.person ? `Reading ${ev.person}'s messages (${ev.done + 1} of ${ev.total})…` : 'Saving…');
         else if (ev.type === 'error') setError(ev.error);
@@ -223,7 +226,7 @@ export function SimChat({ thread, variant, onExit }: { thread: ThreadSummary; va
 
   const reading = busy === 'understand';
   const notice =
-    loadError ? <p className="sim-error">{loadError}</p>
+    loadError ? <div className="sim-error sim-lost"><span>{loadError}</span><button onClick={() => setTries((n) => n + 1)}>Try again</button></div>
     : status?.ok === false ? <AiLine status={status} />
     : profile && !people.length ? <p className="sim-error">Nobody else wrote text messages in this chat, so there is no one to simulate.</p>
     : null;

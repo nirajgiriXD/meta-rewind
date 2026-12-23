@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowLeft, ArrowUp, Headphones, Info, MessageCircleQuestionMark, Search, Sparkles } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
-import { get } from '../api.ts';
+import { ask, get } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
 import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
 import { Spinner } from '../components/Spinner.tsx';
@@ -80,7 +80,8 @@ function ListHeader({ thread, others, hasOlder }: { thread: ThreadSummary; other
 
 async function fetchMessages(threadId: string, start: number, end: number): Promise<Message[]> {
   if (end <= start) return [];
-  const r = await fetch(`/api/threads/${threadId}/messages?start=${start}&limit=${end - start}`);
+  const r = await ask(`/api/threads/${threadId}/messages?start=${start}&limit=${end - start}`);
+  if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `${r.status} ${r.statusText}`);
   return ((await r.json()) as MessagePage).messages;
 }
 
@@ -108,12 +109,25 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
   /** The slice (its epoch) each end is loading for, so a load for a slice we left never blocks the new one. */
   const busy = useRef({ older: 0, newer: 0 });
 
+  /** What could not be opened, and why. Tried again by the button, and by itself every few seconds. */
+  const [lost, setLost] = useState<{ index: number; align: Align; why: string } | null>(null);
+  const opening = useRef(0); // counts openings, so a slow one never replaces a newer one
+
   /** Start a fresh slice around one message (or at the newest message). */
   const openAt = useCallback(
     async (index: number, align: Align) => {
       const start = align === 'end' ? Math.max(0, total - PAGE) : align === 'start' ? index : Math.max(0, index - PAGE / 2);
       const end = align === 'end' ? total : Math.min(total, index + (align === 'start' ? PAGE : PAGE / 2));
-      const items = await fetchMessages(thread.id, start, end);
+      const turn = ++opening.current;
+      let items: Message[];
+      try {
+        items = await fetchMessages(thread.id, start, end);
+      } catch (e) {
+        if (turn === opening.current) setLost({ index, align, why: (e as Error).message });
+        return;
+      }
+      if (turn !== opening.current) return;
+      setLost(null);
       pin.current = { index, align };
       setWin((w) => ({ first: start, items, epoch: (w?.epoch ?? 0) + 1 }));
     },
@@ -125,6 +139,12 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
     if (initialIndex !== undefined) openAt(Math.min(Math.max(0, initialIndex), total - 1), 'center');
     else openAt(total - 1, 'end');
   }, [openAt, initialIndex, total]);
+
+  useEffect(() => {
+    if (!lost) return;
+    const t = setTimeout(() => openAt(lost.index, lost.align), 4000);
+    return () => clearTimeout(t);
+  }, [lost, openAt]);
 
   // Browsers do not anchor at the very top, and some not at all: there, hold the message that
   // was on top in place ourselves when the loaded messages change.
@@ -142,7 +162,11 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
     const w = winRef.current;
     if (!w || w.first === 0 || busy.current.older === w.epoch) return;
     busy.current.older = w.epoch;
-    const older = await fetchMessages(thread.id, Math.max(0, w.first - PAGE), w.first);
+    const older = await fetchMessages(thread.id, Math.max(0, w.first - PAGE), w.first).catch(() => null);
+    if (!older) {
+      if (busy.current.older === w.epoch) busy.current.older = 0; // the next scroll tries again
+      return;
+    }
     hold();
     setWin((cur) => {
       if (!cur || cur.epoch !== w.epoch || cur.first !== w.first) return cur;
@@ -158,7 +182,11 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
     if (!w || w.first + w.items.length >= total || busy.current.newer === w.epoch) return;
     busy.current.newer = w.epoch;
     const from = w.first + w.items.length;
-    const newer = await fetchMessages(thread.id, from, Math.min(total, from + PAGE));
+    const newer = await fetchMessages(thread.id, from, Math.min(total, from + PAGE)).catch(() => null);
+    if (!newer) {
+      if (busy.current.newer === w.epoch) busy.current.newer = 0;
+      return;
+    }
     hold();
     setWin((cur) => {
       if (!cur || cur.epoch !== w.epoch || cur.first + cur.items.length !== from) return cur;
@@ -340,7 +368,13 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
               onFirst={scrollToFirst}
               onLatest={scrollToLatest}
               onPick={async (picked) => {
-                const { index, time: found } = await get<{ index: number; time: number | null }>(`/api/threads/${thread.id}/index-at?time=${picked}`);
+                let hit: { index: number; time: number | null };
+                try {
+                  hit = await get(`/api/threads/${thread.id}/index-at?time=${picked}`);
+                } catch (e) {
+                  return setNotice((e as Error).message);
+                }
+                const { index, time: found } = hit;
                 jumpTo(index);
                 // Say so when that day had no messages and we landed on another day.
                 const day = (t: number) => new Date(t).toDateString();
@@ -359,12 +393,19 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
         </div>
       </header>
       <div className={`chat-body chat-${variant}`}>
-        {notice && <div className="chat-notice" role="status" onClick={() => setNotice(null)}>{notice}</div>}
+        {lost && win && <div className="chat-notice" role="alert" onClick={() => openAt(lost.index, lost.align)}>{lost.why}</div>}
+        {notice && !(lost && win) && <div className="chat-notice" role="status" onClick={() => setNotice(null)}>{notice}</div>}
         {!total ? (
           <div className="chat-empty">
             <Avatar name={thread.title} src={thread.photo} size={72} />
             <strong>{thread.title}</strong>
             <p>This chat has no messages in your export.</p>
+          </div>
+        ) : !win && lost ? (
+          <div className="chat-lost" role="alert">
+            <strong>Could not open the messages</strong>
+            <p>{lost.why}</p>
+            <button onClick={() => openAt(lost.index, lost.align)}>Try again</button>
           </div>
         ) : !win ? (
           <Spinner />

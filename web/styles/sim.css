@@ -34,6 +34,8 @@
 .sim-nudge button, .sim-panel-foot button { flex: none; padding: 7px 14px; border-radius: 18px; background: var(--accent); color: #fff; font-weight: 600; font-size: 13px; }
 .sim-error { margin: 0; padding: 8px 12px; border-radius: 10px; background: #fdecea; color: #8a1c13; font-size: 13px; line-height: 1.4; }
 :root[data-theme="dark"] .sim-error { background: #4a2320; color: #ffb4ab; }
+.sim-lost { display: flex; align-items: center; gap: 12px; }
+.sim-lost button { flex: none; padding: 6px 12px; border-radius: 14px; background: rgba(0,0,0,.08); font-weight: 600; }
 .sim-error-inline { align-self: center; max-width: 560px; margin-top: 10px; }
 
 .sim-compose { display: flex; align-items: flex-end; gap: 8px; }

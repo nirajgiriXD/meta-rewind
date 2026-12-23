@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUp, Check, ChevronDown, Copy, MessageCircleQuestionMark, Pencil, RotateCw, Sparkles, Square, SquarePen, Trash2, X } from 'lucide-react';
 import type { ThreadSummary } from '../../server/types.ts';
 import type { AskSource, AskTurn, SimStatus } from '../../server/sim/types.ts';
+import { ask } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
 import { fullDate } from '../util.ts';
 import { AiLine, readEvents } from './SimChat.tsx';
@@ -184,7 +185,7 @@ export function ChatAsk({ thread, onJump, onClose }: { thread: ThreadSummary; on
     setBusy(true);
     setStep('Starting…');
     try {
-      const res = await fetch(`/api/sim/${thread.id}/ask`, {
+      const res = await ask(`/api/sim/${thread.id}/ask`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ question, history }),
