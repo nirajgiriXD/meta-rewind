@@ -11,7 +11,7 @@ const { Store } = await import('../server/store.ts');
 const { exchangesOf, measure, similar, toTurns } = await import('../server/sim/persona.ts');
 const { parseReply, profile, reply } = await import('../server/sim/simulator.ts');
 const { streamChat } = await import('../server/sim/llm.ts');
-const { ask, buildIndex, findExcerpts } = await import('../server/sim/ask.ts');
+const { ask, buildIndex, chatParts, findExcerpts, parseNotes } = await import('../server/sim/ask.ts');
 
 const MIN = 60_000;
 let n = 0;
@@ -97,6 +97,26 @@ test('finds the moments that answer a question, with the messages around them', 
   assert.ok(!found[0].lines.some((l) => l.text === 'lunch?'));
   assert.deepEqual(findExcerpts(idx, [{ word: 'zzz', weight: 1 }], 10_000), []);
   assert.deepEqual(findExcerpts(idx, [{ word: 'school', weight: 1 }], 10), [], 'nothing past the size limit');
+});
+
+test('cuts the whole chat into numbered parts that leave nothing out', () => {
+  const many = Array.from({ length: 200 }, (_, i) => msg(i % 2 ? 'Bo' : 'Me', `message number ${i} with some words`, i * 600));
+  const idx = buildIndex(many);
+  const parts = chatParts(idx, 1500);
+  assert.ok(parts.length > 1, 'a long chat needs several parts');
+  assert.ok(parts.every((p) => p.text.length <= 1500));
+  assert.deepEqual(parts.flatMap((p) => p.lines.map((l) => l.index)), idx.lines.map((l) => l.index), 'every message, once, in order');
+  assert.match(parts[0].text, /^--- \d+ \w+ \d{4} ---\n#0 Me: message number 0/);
+});
+
+test('reads the notes the AI took, and drops message numbers it made up', () => {
+  const notes = parseNotes('Here you go:\n- Bo went to St Xavier (#12, #14)\n* Bo likes football #99\n- also #13 and #500', new Set([12, 13, 14]));
+  assert.deepEqual(notes, [
+    { text: 'Bo went to St Xavier', refs: [12, 14] },
+    { text: 'Bo likes football', refs: [] },
+    { text: 'also and', refs: [13] },
+  ]);
+  assert.deepEqual(parseNotes('NONE', new Set([1])), []);
 });
 
 // ---------------------------------------------------------------- with the sample exports
@@ -195,18 +215,21 @@ test('streams an answer from a local server and drops the thinking', async () =>
   delete process.env.LLM_BASE_URL;
 });
 
-test('answers a question from excerpts of the chat, with a local server', async () => {
+test('answers a question after reading the whole chat, part by part, with a local server', async () => {
   process.env.LLM_PROVIDER = 'local';
   process.env.LLM_BASE_URL = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
   const t = someChat();
   const events = await collect(ask(store, t.id, { question: 'who is more outgoing?', history: [{ question: 'hi?', answer: 'hello [1]' }] }));
+  assert.ok(events.some((e) => e.type === 'status' && /^Reading part 1 of \d+/.test(e.text)));
+  const progress = events.filter((e) => e.type === 'progress');
+  assert.ok(progress.length >= 2 && progress.at(-1)?.type === 'progress' && progress.at(-1)!.done === progress.at(-1)!.total, 'progress ends full');
   const done = events.at(-1);
   assert.ok(done?.type === 'done');
   assert.equal(done.answer, 'ya ya\nhahaha');
-  // The answer prompt holds the people overview, the excerpts and the rules; old citations are dropped.
+  // The answer prompt holds the people overview, the notes and the rules; old citations are dropped.
   const system = lastBody!.messages[0].content;
   assert.match(system, /PEOPLE \(numbers measured/);
-  assert.match(system, /EXCERPTS FOUND FOR THIS QUESTION/);
+  assert.match(system, /NOTES FROM READING THE WHOLE CHAT/);
   assert.deepEqual(lastBody!.messages.slice(1).map((m) => m.content), ['hi?', 'hello', 'who is more outgoing?']);
   delete process.env.LLM_PROVIDER;
   delete process.env.LLM_BASE_URL;

@@ -90,11 +90,10 @@ The simulated messages are kept in your browser only. They are never added to yo
 
 Open any chat and press the **?** button at the top. Ask anything: "Where did he go to school?", "What nickname did she call me?", "Who is more outgoing?".
 
-- The AI picks words to look for, in the languages and spellings the chat uses.
-- The app finds the best matching moments in the chat, and the AI answers from them, along with numbers about each person (who texts first, how fast they answer…) and the notes from **Read the chat**, if you ran it.
+- The AI reads every message of the chat, one part at a time, and takes notes for your question. Then it answers from the notes, along with numbers about each person (who texts first, how fast they answer…) and the notes from **Read the chat**, if you ran it.
 - Each answer has small numbers like [1]. Click one to jump to that real message.
 
-It uses the same local AI as the AI copy. A local model can only read part of a long chat, so the answer can miss things; check the linked messages. `LLM_ASK_CHARS` in `.env.local` sets how much it reads.
+It uses the same local AI as the AI copy. Reading a long chat is slow: one AI call per part. `LLM_ASK_CHARS` in `.env.local` sets how big a part is (default 16000 characters). A bigger number means fewer parts, so it goes faster, if your model's context window has room.
 
 ## Tests
 
