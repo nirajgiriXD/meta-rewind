@@ -5,6 +5,7 @@ import { chunks, speakable, VOICES, wav } from '../server/tts.ts';
 test('keeps only what can be said out loud', () => {
   assert.equal(speakable('look https://example.com/x?y=1 sooooo cool 😂😂'), 'look a link soo cool');
   assert.equal(speakable('खाना खायौ? ok'), '? ok');
+  assert.equal(speakable('खाना खायौ? ok 😂', 'ne'), 'खाना खायौ? ok', 'Nepali voices read Devanagari');
   assert.equal(speakable('😂🙏🏽'), '');
   assert.equal(speakable('...!!'), '');
   assert.equal(speakable('hahahaha'), 'hahahaha', 'repeats of a pair are left alone');
@@ -28,7 +29,8 @@ test('writes a playable 16-bit WAV', () => {
   assert.deepEqual([w.readInt16LE(44), w.readInt16LE(46), w.readInt16LE(48), w.readInt16LE(50)], [0, 32767, -32767, 32767]);
 });
 
-test('offers male and female voices', () => {
+test('offers male and female voices in both languages', () => {
+  for (const lang of ['ne', 'en']) for (const gender of ['female', 'male']) assert.ok(VOICES.filter((v) => v.lang === lang && v.gender === gender).length >= 3);
   assert.ok(VOICES.filter((v) => v.gender === 'female').length >= 5);
   assert.ok(VOICES.filter((v) => v.gender === 'male').length >= 5);
   assert.equal(new Set(VOICES.map((v) => v.id)).size, VOICES.length);

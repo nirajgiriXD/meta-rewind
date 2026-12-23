@@ -1,66 +1,79 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Crosshair, Headphones, Loader, Pause, Play, SkipBack, SkipForward, Volume2, X } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
-import type { Gender, TtsStatus, Voice } from '../../server/tts.ts';
-import { get } from '../api.ts';
+import type { Gender, Lang, TtsStatus, Voice } from '../../server/tts.ts';
+import { ask, get } from '../api.ts';
 import { Avatar } from '../components/Avatar.tsx';
 import { fullDate } from '../util.ts';
 import { pref, setPref } from '../saved.ts';
 import '../styles/listen.css';
 
 // Listen to a chat: each message is read out loud in a voice you pick for its sender, made on
-// this computer by the Kokoro voice model (server/tts.ts). Your voice picks, speed and where
+// this computer by a Nepali or an English voice model (server/tts.ts). Your voice picks, speed and where
 // you stopped are kept per chat in the app's database.
 
 export interface ListenSettings {
   voices: Record<string, string>; // sender -> voice id
   rate: number;
   at?: number; // the message you stopped at
+  lang?: Lang; // the chat's language when the voices were picked
 }
 
 export const listenKey = (threadId: string) => `listen.${threadId}`;
 const RATES = [0.75, 1, 1.25, 1.5, 2];
 const PAGE = 60;
 const AHEAD = 2; // messages made ready ahead of the one playing
-const SAMPLE = 'Hi! This is how I will sound when I read your messages.';
+const SAMPLE: Record<Lang, string> = {
+  ne: 'नमस्ते! म तिम्रो message यसरी पढेर सुनाउँछु।',
+  en: 'Hi! This is how I will sound when I read your messages.',
+};
+const LANGS: Record<Lang, { name: string; size: string }> = { ne: { name: 'Nepali', size: '140 MB' }, en: { name: 'English', size: '90 MB' } };
 
-type TtsInfo = TtsStatus & { voices: Voice[] };
+interface TtsInfo {
+  engines: Record<Lang, TtsStatus>;
+  voices: Voice[];
+  lang: Lang; // what the chat is written in
+}
 
-function useTts(warm: boolean): TtsInfo | null {
+/** The voices and how loading them goes. `need`: the sets to load, like "ne" or "ne,en". */
+function useTts(threadId: string, need: string): { info: TtsInfo | null; failed: boolean } {
   const [info, setInfo] = useState<TtsInfo | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
     let timer: ReturnType<typeof setTimeout>;
     const check = (first: boolean) =>
-      fetch(`/api/tts${first && warm ? '?warm=1' : ''}`)
-        .then((r) => r.json() as Promise<TtsInfo>)
+      ask(`/api/tts?thread=${encodeURIComponent(threadId)}${first && need ? `&warm=${need}` : ''}`)
+        .then((r) => (r.ok ? (r.json() as Promise<TtsInfo>) : Promise.reject(new Error(r.statusText))))
         .then((s) => {
           if (!live) return;
           setInfo(s);
-          if (s.state === 'loading') timer = setTimeout(() => check(false), 800);
+          setFailed(false);
+          if (Object.values(s.engines).some((e) => e.state === 'loading')) timer = setTimeout(() => check(false), 800);
         })
-        .catch(() => live && setInfo({ state: 'error', error: 'Could not reach the app server.', voices: [] }));
+        .catch(() => live && setFailed(true));
     check(true);
     return () => {
       live = false;
       clearTimeout(timer);
     };
-  }, [warm]);
-  return info;
+  }, [threadId, need]);
+  return { info, failed };
 }
 
-/** The voice model, ready or on its way, in one line. */
-function ModelLine({ info }: { info: TtsInfo | null }) {
-  if (!info || info.state === 'idle') return <p className="listen-model"><Loader size={14} className="listen-spin" /> Starting the voice model…</p>;
+/** A set of voices, ready or on its way, in one line. */
+function ModelLine({ info, lang }: { info: TtsStatus; lang: Lang }) {
+  const { name, size } = LANGS[lang];
+  if (info.state === 'idle') return <p className="listen-model"><Loader size={14} className="listen-spin" /> Starting the {name} voices…</p>;
   if (info.state === 'loading')
     return (
       <div className="listen-model">
-        <span><Loader size={14} className="listen-spin" /> Getting the voice model ready{info.progress ? ` · downloading ${Math.round(info.progress * 100)}%` : ''} (first time only, about 90 MB)</span>
+        <span><Loader size={14} className="listen-spin" /> Getting the {name} voices ready{info.progress ? ` · downloading ${Math.round(info.progress * 100)}%` : ''} (first time only, about {size})</span>
         {!!info.progress && <span className="listen-bar"><span style={{ width: `${Math.round(info.progress * 100)}%` }} /></span>}
       </div>
     );
-  if (info.state === 'error') return <p className="listen-model bad">The voice model could not load: {info.error}</p>;
-  return <p className="listen-model ok"><span className="sim-dot" /> Voice model ready · runs on this computer</p>;
+  if (info.state === 'error') return <p className="listen-model bad">The {name} voices could not load: {info.error}</p>;
+  return <p className="listen-model ok"><span className="sim-dot" /> {name} voices ready · made on this computer</p>;
 }
 
 /** Plays a short sample in a voice. */
@@ -68,11 +81,11 @@ function usePreview() {
   const audio = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState<string | null>(null);
   useEffect(() => () => audio.current?.pause(), []);
-  const play = async (voice: string) => {
+  const play = async (voice: string, lang: Lang) => {
     audio.current?.pause();
     setPlaying(voice);
     try {
-      const r = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: SAMPLE, voice }) });
+      const r = await fetch('/api/tts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: SAMPLE[lang], voice }) });
       if (!r.ok) throw new Error();
       const a = new Audio(URL.createObjectURL(await r.blob()));
       audio.current = a;
@@ -85,6 +98,15 @@ function usePreview() {
   return { playing, play };
 }
 
+const NO_VOICES: Voice[] = [];
+
+/** The first voice of that gender and language nobody has yet; when all are taken, the first. */
+function freeVoice(voices: Voice[], gender: Gender, lang: Lang, picked: Record<string, string>): Voice | undefined {
+  const taken = new Set(Object.values(picked));
+  const options = voices.filter((v) => v.gender === gender && v.lang === lang);
+  return options.find((o) => !taken.has(o.id)) ?? options[0];
+}
+
 type From = 'start' | 'here' | 'stopped' | 'date';
 
 /** Pick a voice for each person, and where to start. */
@@ -95,10 +117,13 @@ export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
   onStart: (settings: ListenSettings, start: number) => void;
 }) {
   const saved = pref<ListenSettings>(listenKey(thread.id));
-  const info = useTts(true);
-  const voices = info?.voices ?? [];
   const people = thread.participants;
   const [picked, setPicked] = useState<Record<string, string>>(() => saved?.voices ?? {});
+  const [need, setNeed] = useState('');
+  const { info, failed } = useTts(thread.id, need);
+  const voices = info?.voices ?? NO_VOICES;
+  const lang = info?.lang;
+  const voiceOf = (person: string) => voices.find((v) => v.id === picked[person]);
   const [rate, setRate] = useState(saved?.rate ?? 1);
   const [from, setFrom] = useState<From>(saved?.at !== undefined ? 'stopped' : hereIndex !== null ? 'here' : 'start');
   const [date, setDate] = useState('');
@@ -112,13 +137,33 @@ export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
     return () => document.removeEventListener('keydown', esc);
   }, [onCancel]);
 
-  const genderOf = (id: string | undefined): Gender | null => voices.find((v) => v.id === id)?.gender ?? null;
-  /** Picks the best voice of that gender that nobody else has yet. */
+  // Voices picked before there were Nepali ones: give each person a Nepali voice of the same gender.
+  const upgrade = lang === 'ne' && !!saved && !saved.lang;
+  useEffect(() => {
+    if (!upgrade) return;
+    setPicked((old) => {
+      const now: Record<string, string> = {};
+      for (const [person, id] of Object.entries(old)) {
+        const v = voices.find((o) => o.id === id);
+        now[person] = v?.lang === 'en' ? (freeVoice(voices, v.gender, 'ne', now)?.id ?? id) : id;
+      }
+      return now;
+    });
+    // Once, when the voices are first known: a voice picked after that is kept.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [upgrade]);
+
+  // Load the sets of voices in use, or before any is picked, the one for this chat.
+  const used = (['ne', 'en'] as const).filter((l) => people.some((p) => voiceOf(p)?.lang === l));
+  const wanted = used.length ? used : lang ? [lang] : [];
+  const wantedKey = wanted.join(',');
+  useEffect(() => setNeed(wantedKey), [wantedKey]);
+  const broken = failed || wanted.some((l) => info?.engines[l].state === 'error');
+
   const choose = (person: string, gender: Gender) => {
-    if (genderOf(picked[person]) === gender) return;
-    const taken = new Set(Object.entries(picked).filter(([p]) => p !== person).map(([, v]) => v));
-    const options = voices.filter((v) => v.gender === gender);
-    const v = options.find((o) => !taken.has(o.id)) ?? options[0];
+    if (!lang || voiceOf(person)?.gender === gender) return;
+    const others = Object.fromEntries(Object.entries(picked).filter(([p]) => p !== person));
+    const v = freeVoice(voices, gender, lang, others);
     if (v) setPicked((x) => ({ ...x, [person]: v.id }));
   };
 
@@ -141,7 +186,7 @@ export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
         return setProblem((e as Error).message);
       }
     }
-    const settings: ListenSettings = { voices: picked, rate, ...(saved?.at !== undefined ? { at: saved.at } : {}) };
+    const settings: ListenSettings = { voices: picked, rate, lang, ...(saved?.at !== undefined ? { at: saved.at } : {}) };
     setPref(listenKey(thread.id), settings);
     onStart(settings, at);
   };
@@ -162,7 +207,8 @@ export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
           <h3>Voices</h3>
           <ul className="listen-people">
             {people.map((p) => {
-              const g = genderOf(picked[p]);
+              const v = voiceOf(p);
+              const g = v?.gender;
               return (
                 <li key={p}>
                   <Avatar name={p} size={32} />
@@ -171,15 +217,19 @@ export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
                     <button role="radio" aria-checked={g === 'female'} className={g === 'female' ? 'on' : ''} onClick={() => choose(p, 'female')} disabled={!voices.length}>Female</button>
                     <button role="radio" aria-checked={g === 'male'} className={g === 'male' ? 'on' : ''} onClick={() => choose(p, 'male')} disabled={!voices.length}>Male</button>
                   </span>
-                  {g && (
+                  {v && (
                     <span className="listen-voice">
                       <select value={picked[p]} onChange={(e) => setPicked((x) => ({ ...x, [p]: e.target.value }))} aria-label={`Which ${g} voice for ${p}`}>
-                        {voices.filter((v) => v.gender === g).map((v) => <option key={v.id} value={v.id}>{v.name} · {v.accent}</option>)}
+                        {(lang === 'en' ? (['en', 'ne'] as const) : (['ne', 'en'] as const)).map((l) => (
+                          <optgroup key={l} label={LANGS[l].name}>
+                            {voices.filter((o) => o.gender === g && o.lang === l).map((o) => <option key={o.id} value={o.id}>{o.name} · {o.accent}</option>)}
+                          </optgroup>
+                        ))}
                       </select>
                       <button
                         className="listen-try"
-                        onClick={() => preview.play(picked[p])}
-                        disabled={info?.state !== 'ready' || preview.playing === picked[p]}
+                        onClick={() => preview.play(v.id, v.lang)}
+                        disabled={info?.engines[v.lang].state !== 'ready' || preview.playing === picked[p]}
                         title="Hear this voice"
                         aria-label={`Hear the voice for ${p}`}
                       >
@@ -228,13 +278,21 @@ export function ListenSetup({ thread, hereIndex, onCancel, onStart }: {
           </span>
         </section>
 
-        <ModelLine info={info} />
-        <p className="listen-note">The voices speak English. Words in Devanagari, and emoji, are skipped.</p>
+        {failed && <p className="listen-model bad">Could not reach the app server.</p>}
+        {!failed && !info && <p className="listen-model"><Loader size={14} className="listen-spin" /> Finding the voices…</p>}
+        {!failed && info && wanted.map((l) => <ModelLine key={l} info={info.engines[l]} lang={l} />)}
+        <p className="listen-note">
+          {lang === 'ne' && used.includes('en')
+            ? 'English voices say Nepali words wrong, and skip Devanagari. Pick Nepali voices for this chat.'
+            : used.includes('en') || lang === 'en'
+              ? 'English voices skip words in Devanagari. Emoji are skipped too.'
+              : 'Nepali voices read Nepali in both scripts, and English words too. Emoji are skipped.'}
+        </p>
         {problem && <p className="sim-error">{problem}</p>}
 
         <footer className="listen-setup-foot">
           <button onClick={onCancel}>Cancel</button>
-          <button className="on" onClick={start} disabled={!ready || starting || info?.state === 'error'} title={ready ? undefined : 'Pick a voice for everyone first'}>
+          <button className="on" onClick={start} disabled={!ready || starting || broken} title={ready ? undefined : 'Pick a voice for everyone first'}>
             <Play size={15} fill="currentColor" /> Start listening
           </button>
         </footer>
@@ -282,7 +340,7 @@ export function ListenPlayer({ thread, settings, start, onLine, onClose }: {
   const onLineRef = useRef(onLine);
   onLineRef.current = onLine;
 
-  const fallback = Object.values(settings.voices)[0] ?? 'af_heart';
+  const fallback = Object.values(settings.voices)[0] ?? (settings.lang === 'ne' ? 'ne_f0' : 'af_heart');
   const voiceOf = useCallback((sender: string) => settings.voices[sender] ?? fallback, [settings.voices, fallback]);
 
   const more = useCallback(async () => {

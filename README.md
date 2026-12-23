@@ -106,7 +106,14 @@ Open any chat and press the **headphones** button at the top.
 
 Each message is read in its sender's voice. The chat scrolls along and marks the message being read. A bar under the chat has play/pause, previous and next message, speed, and follow on/off.
 
-The voices are made on this computer by the [Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) voice model. It is downloaded once (about 90 MB) into `data/.cache/models` the first time you listen. The voices speak English, so Nepali written in English letters is read with English sounds; Devanagari and emoji are skipped.
+There are two sets of voices. The app looks at the chat and offers the right one first:
+
+- **Nepali** (18 women, 3 men): reads Nepali in Devanagari and Nepali typed in English letters (`k xa` is read as `के छ`), with the English words mixed into it. Made by the [Piper Nepali](https://huggingface.co/rhasspy/piper-voices/tree/main/ne/ne_NP) voice models, about 140 MB.
+- **English** (American and British): best for English chats; Devanagari is skipped. Made by the [Kokoro](https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX) voice model, about 90 MB.
+
+Each set is downloaded once, into `data/.cache/models`, the first time it is needed. After that everything runs on this computer. Emoji are skipped.
+
+Nepali typed in English letters has no fixed spelling, so a rare word or a name can come out wrong. To teach the app a word, add it to the list in `server/nepali-words.ts`.
 
 ## Your app data
 
