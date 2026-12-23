@@ -84,7 +84,6 @@ export function ChatInfo({ thread, onJump, onClose }: { thread: ThreadSummary; o
                 <button onClick={() => jump(f.at)} title={`Go to the ${f.label.toLowerCase()}`}>
                   <span className="info-card-icon">{f.icon}</span>
                   <span className="info-card-text"><small>{f.label}</small><strong>{f.value}</strong></span>
-                  <ChevronRight size={17} className="info-go" aria-hidden />
                 </button>
               </li>
             ))}
