@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Link } from 'react-router-dom';
 import { ArrowDown, ArrowLeft, ArrowUp, Headphones, Info, MessageCircleQuestionMark, Search, Sparkles } from 'lucide-react';
 import type { Message, MessagePage, ThreadSummary } from '../../server/types.ts';
+import { messageKey } from '../../server/message-key.ts';
 import { ask, get } from '../api.ts';
 import { useIsMe } from '../owner.tsx';
 import { Avatar, GroupAvatar } from '../components/Avatar.tsx';
@@ -78,16 +79,19 @@ function ListHeader({ thread, others, hasOlder }: { thread: ThreadSummary; other
   );
 }
 
-async function fetchMessages(threadId: string, start: number, end: number): Promise<Message[]> {
-  if (end <= start) return [];
+async function fetchMessages(threadId: string, start: number, end: number): Promise<MessagePage> {
   const r = await ask(`/api/threads/${threadId}/messages?start=${start}&limit=${end - start}`);
   if (!r.ok) throw new Error((await r.json().catch(() => null))?.error ?? `${r.status} ${r.statusText}`);
-  return ((await r.json()) as MessagePage).messages;
+  return (await r.json()) as MessagePage;
 }
 
 export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggleSearch, onToggleAsk, register, backTo, onSimulate, onListen, speaking, footer, onPick }: Props) {
   const isMe = useIsMe();
-  const total = thread.messageCount;
+  // The exports can be read again while this page is open, and the chat may then be longer or shorter.
+  // Every answer from the server says how long it is now, and that is what counts.
+  const [total, setTotal] = useState(thread.messageCount);
+  const totalRef = useRef(total);
+  totalRef.current = total;
   const [win, setWin] = useState<Window | null>(null);
   const [highlight, setHighlight] = useState<number | null>(initialIndex ?? null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -116,29 +120,49 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
   /** Start a fresh slice around one message (or at the newest message). */
   const openAt = useCallback(
     async (index: number, align: Align) => {
+      const total = totalRef.current;
       const start = align === 'end' ? Math.max(0, total - PAGE) : align === 'start' ? index : Math.max(0, index - PAGE / 2);
       const end = align === 'end' ? total : Math.min(total, index + (align === 'start' ? PAGE : PAGE / 2));
       const turn = ++opening.current;
-      let items: Message[];
+      let page: MessagePage;
       try {
-        items = await fetchMessages(thread.id, start, end);
+        page = await fetchMessages(thread.id, start, end);
       } catch (e) {
         if (turn === opening.current) setLost({ index, align, why: (e as Error).message });
         return;
       }
       if (turn !== opening.current) return;
       setLost(null);
+      setTotal(page.total);
       pin.current = { index, align };
-      setWin((w) => ({ first: start, items, epoch: (w?.epoch ?? 0) + 1 }));
+      setWin((w) => ({ first: page.start, items: page.messages, epoch: (w?.epoch ?? 0) + 1 }));
     },
-    [thread.id, total],
+    [thread.id],
   );
 
   useEffect(() => {
+    const total = totalRef.current;
     if (!total) return;
     if (initialIndex !== undefined) openAt(Math.min(Math.max(0, initialIndex), total - 1), 'center');
     else openAt(total - 1, 'end');
-  }, [openAt, initialIndex, total]);
+  }, [openAt, initialIndex]);
+
+  /** The chat changed length, so the loaded messages have other places now: open it again around the one on screen. */
+  const reopen = useCallback(
+    async (now: number) => {
+      const w = winRef.current;
+      const box = scroller.current?.getBoundingClientRect();
+      const row = box ? [...(rows.current?.children ?? [])].findIndex((r) => r.getBoundingClientRect().bottom > box.top + 8) : -1;
+      const msg = w?.items[row];
+      const turn = opening.current;
+      const found = msg && (await get<{ index: number }>(`/api/threads/${thread.id}/find?m=${messageKey(msg.id)}`).catch(() => null));
+      if (turn !== opening.current) return; // you jumped somewhere else meanwhile
+      totalRef.current = now;
+      setTotal(now);
+      if (now) openAt(found ? found.index : Math.min((w?.first ?? 0) + Math.max(0, row), now - 1), 'center');
+    },
+    [thread.id, openAt],
+  );
 
   useEffect(() => {
     if (!lost) return;
@@ -162,11 +186,13 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
     const w = winRef.current;
     if (!w || w.first === 0 || busy.current.older === w.epoch) return;
     busy.current.older = w.epoch;
-    const older = await fetchMessages(thread.id, Math.max(0, w.first - PAGE), w.first).catch(() => null);
-    if (!older) {
+    const page = await fetchMessages(thread.id, Math.max(0, w.first - PAGE), w.first).catch(() => null);
+    if (!page) {
       if (busy.current.older === w.epoch) busy.current.older = 0; // the next scroll tries again
       return;
     }
+    if (page.total !== totalRef.current) return reopen(page.total);
+    const older = page.messages;
     hold();
     setWin((cur) => {
       if (!cur || cur.epoch !== w.epoch || cur.first !== w.first) return cur;
@@ -175,18 +201,20 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
       return { ...cur, first: cur.first - older.length, items };
     });
     if (busy.current.older === w.epoch) busy.current.older = 0;
-  }, [thread.id, hold]);
+  }, [thread.id, hold, reopen]);
 
   const loadNewer = useCallback(async () => {
     const w = winRef.current;
     if (!w || w.first + w.items.length >= total || busy.current.newer === w.epoch) return;
     busy.current.newer = w.epoch;
     const from = w.first + w.items.length;
-    const newer = await fetchMessages(thread.id, from, Math.min(total, from + PAGE)).catch(() => null);
-    if (!newer) {
+    const page = await fetchMessages(thread.id, from, Math.min(total, from + PAGE)).catch(() => null);
+    if (!page) {
       if (busy.current.newer === w.epoch) busy.current.newer = 0;
       return;
     }
+    if (page.total !== totalRef.current) return reopen(page.total);
+    const newer = page.messages;
     hold();
     setWin((cur) => {
       if (!cur || cur.epoch !== w.epoch || cur.first + cur.items.length !== from) return cur;
@@ -200,7 +228,7 @@ export function ChatView({ thread, variant, initialIndex, onToggleInfo, onToggle
       return { ...cur, first, items };
     });
     if (busy.current.newer === w.epoch) busy.current.newer = 0;
-  }, [thread.id, total, hold]);
+  }, [thread.id, total, hold, reopen]);
 
   /** Scroll to the pinned message, if there is one. */
   const place = useCallback(() => {
