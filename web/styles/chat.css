@@ -149,7 +149,7 @@
 .media-cell { display: block; }
 .media-grid.n1 .media-cell img { max-height: 340px; width: auto; max-width: 100%; }
 .media-grid:not(.n1) .media-cell img { width: 100%; aspect-ratio: 1; object-fit: cover; }
-.share-card { display: flex; flex-direction: column; gap: 3px; max-width: 340px; padding: 10px 12px; border-radius: 18px; background: var(--hover); font-size: 14px; color: var(--text) !important; }
+.share-card { display: flex; flex-direction: column; gap: 3px; max-width: 340px; padding: 10px 12px; border-radius: 18px; background: var(--hover); font-size: 14px; color: var(--text) !important; overflow-wrap: anywhere; }
 .share-card strong { font-size: 14px; }
 .share-text { color: var(--text); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
 .share-card small { color: var(--text-2); }
