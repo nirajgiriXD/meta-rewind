@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Copy, Film, Grid3x3, X } from 'lucide-react'
 import type { IgProfile as Profile, Post, Story } from '../../server/types.ts';
 import { useApi } from '../api.ts';
 import { Avatar } from '../components/Avatar.tsx';
-import { Empty, Spinner } from '../components/Spinner.tsx';
+import { Empty, Waiting } from '../components/Spinner.tsx';
 import { fullDate, monthYear, relativeAgo } from '../util.ts';
 import { MediaThumb } from '../components/MediaThumb.tsx';
 
@@ -14,7 +14,6 @@ function PostModal({ post, posts, profile }: { post: Post; posts: Post[]; profil
   const idx = posts.findIndex((p) => p.id === post.id);
   const prev = posts[idx - 1];
   const next = posts[idx + 1];
-  useEffect(() => setI(0), [post.id]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') nav('/instagram');
@@ -54,11 +53,11 @@ function PostModal({ post, posts, profile }: { post: Post; posts: Post[]; profil
 
 export default function IgProfile() {
   const { postId } = useParams();
-  const { data: p } = useApi<Profile>('/api/instagram/profile');
-  const { data: posts } = useApi<Post[]>('/api/instagram/posts');
-  const { data: stories } = useApi<Story[]>('/api/instagram/stories');
+  const { data: p, error } = useApi<Profile>('/api/instagram/profile');
+  const { data: posts, error: postsError } = useApi<Post[]>('/api/instagram/posts');
+  const { data: stories, error: storiesError } = useApi<Story[]>('/api/instagram/stories');
   const [tab, setTab] = useState<'posts' | 'stories'>('posts');
-  if (!p || !posts || !stories) return <Spinner />;
+  if (!p || !posts || !stories) return <Waiting error={error ?? postsError ?? storiesError} />;
 
   // Story "highlights": one bubble per month you posted stories.
   const months = new Map<string, Story[]>();
@@ -130,7 +129,7 @@ export default function IgProfile() {
           {!stories.length && <Empty title="No stories in this export" />}
         </div>
       )}
-      {open && <PostModal post={open} posts={posts} profile={p} />}
+      {open && <PostModal key={open.id} post={open} posts={posts} profile={p} />}
     </div>
   );
 }

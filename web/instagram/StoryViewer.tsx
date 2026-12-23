@@ -4,7 +4,7 @@ import { Pause, Play, Volume2, VolumeX, X } from 'lucide-react';
 import type { IgProfile, Story } from '../../server/types.ts';
 import { useApi } from '../api.ts';
 import { Avatar } from '../components/Avatar.tsx';
-import { Spinner } from '../components/Spinner.tsx';
+import { Waiting } from '../components/Spinner.tsx';
 import { fullDate, relativeAgo } from '../util.ts';
 
 const IMAGE_MS = 5000;
@@ -12,12 +12,13 @@ const IMAGE_MS = 5000;
 export default function StoryViewer() {
   const { storyId } = useParams();
   const nav = useNavigate();
-  const { data: stories } = useApi<Story[]>('/api/instagram/stories');
-  const { data: p } = useApi<IgProfile>('/api/instagram/profile');
+  const { data: stories, error } = useApi<Story[]>('/api/instagram/stories');
+  const { data: p, error: profileError } = useApi<IgProfile>('/api/instagram/profile');
   const [progress, setProgress] = useState(0);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(true);
   const video = useRef<HTMLVideoElement>(null);
+  const elapsed = useRef({ id: '', ms: 0 }); // how long the photo on screen has been shown
 
   const idx = stories?.findIndex((s) => s.id === storyId) ?? -1;
   const story = stories?.[idx];
@@ -35,9 +36,12 @@ export default function StoryViewer() {
   useEffect(() => setProgress(0), [storyId]);
   useEffect(() => {
     if (!story || story.media.kind === 'video' || paused) return;
-    const start = Date.now() - progress * IMAGE_MS;
+    // Go on after a pause, but start a new story from the beginning.
+    if (elapsed.current.id !== story.id) elapsed.current = { id: story.id, ms: 0 };
+    const start = Date.now() - elapsed.current.ms;
     const t = setInterval(() => {
-      const v = (Date.now() - start) / IMAGE_MS;
+      elapsed.current.ms = Date.now() - start;
+      const v = elapsed.current.ms / IMAGE_MS;
       if (v >= 1) go(1);
       else setProgress(v);
     }, 50);
@@ -61,7 +65,7 @@ export default function StoryViewer() {
     return () => window.removeEventListener('keydown', onKey);
   });
 
-  if (!stories || !p) return <div className="story-bg"><Spinner /></div>;
+  if (!stories || !p) return <div className="story-bg"><Waiting error={error ?? profileError} /></div>;
   if (!story) return <div className="story-bg"><p>Story not found.</p></div>;
 
   return (
