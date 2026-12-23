@@ -40,6 +40,15 @@ test('keeps the questions asked about each chat, in order', () => {
   assert.equal(saved.readAsk('t2').length, 1, 'other chats keep theirs');
 });
 
+test('finds the message behind a source again after the chat has grown', () => {
+  const m = (sender: string, time: number, text: string) => ({ id: `${time}${text}`, sender, time, text, media: [], reactions: [], kind: 'text' as const, source: 'facebook' as const });
+  const messages = [m('Bo', 1, 'new'), m('Al', 5, 'hey'), m('Bo', 5, 'first'), m('Bo', 5, 'second'), m('Bo', 9, 'last')];
+  const at = (time: number) => messages.findIndex((x) => x.time >= time);
+  const src = (index: number, sender: string, time: number, text: string) => ({ n: 1, index, sender, time, text });
+  const item = { question: 'q', answer: 'a', sources: [src(1, 'Bo', 5, 'second'), src(4, 'Bo', 9, 'last'), src(0, 'Bo', 7, 'gone')] };
+  assert.deepEqual(saved.placeSources([item], messages, at)[0].sources.map((s) => s.index), [3, 4, 0]);
+});
+
 test('keeps an AI chat conversation, and takes an empty one away', () => {
   assert.equal(saved.readSim('t1'), null);
   const s = saved.cleanSim({ as: ['Bo', 3], messages: [{ sender: 'Me', text: 'hi', time: 1 }, { sender: 'Bo', text: 'ya ya', time: 2 }, { text: 'no sender' }] });

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { db, tx } from './db.ts';
 import { DATA_DIR } from './scan.ts';
 import type { AskSource, SimMessage } from './sim/types.ts';
+import type { Message } from './types.ts';
 
 export type Prefs = Record<string, unknown>;
 
@@ -91,6 +92,23 @@ export function readAsk(threadId: string): SavedAsk[] {
     asked_at: number;
   }[];
   return rows.map((r) => ({ question: r.question, answer: r.answer, sources: json(r.sources, []), ...(r.error ? { error: r.error } : {}), asked: r.asked_at }));
+}
+
+/**
+ * Points each source at its message again. A source keeps the message's place in the chat, and
+ * places move when a newer export brings more messages.
+ */
+export function placeSources(items: SavedAsk[], messages: Message[], indexAt: (time: number) => number): SavedAsk[] {
+  const place = (s: AskSource): AskSource => {
+    const fits = (m: Message | undefined) => !!m && m.time === s.time && m.sender === s.sender;
+    if (fits(messages[s.index])) return s;
+    const same: number[] = [];
+    for (let i = indexAt(s.time); messages[i]?.time === s.time; i++) if (fits(messages[i])) same.push(i);
+    const start = s.text.slice(0, 40);
+    const index = same.find((i) => messages[i].text?.includes(start)) ?? same[0];
+    return index === undefined ? s : { ...s, index };
+  };
+  return items.map((x) => ({ ...x, sources: x.sources.map(place) }));
 }
 
 /** Replaces the chat's questions with these. */

@@ -1,10 +1,15 @@
-import { guard } from '@/server/runtime.ts';
-import { cleanAsk, readAsk, writeAsk } from '@/server/saved.ts';
+import { getStore, guard } from '@/server/runtime.ts';
+import { cleanAsk, placeSources, readAsk, writeAsk } from '@/server/saved.ts';
 
 type Ctx = { params: Promise<{ id: string }> };
 
 /** The questions asked about this chat, oldest first. */
-export const GET = (_req: Request, { params }: Ctx) => guard(async () => Response.json(readAsk((await params).id)));
+export const GET = (_req: Request, { params }: Ctx) =>
+  guard(async () => {
+    const { id } = await params;
+    const store = getStore();
+    return Response.json(placeSources(readAsk(id), store.thread(id)?.messages ?? [], (time) => store.indexAt(id, time)));
+  });
 
 /** Replaces them. Body: SavedAsk[] */
 export const PUT = (req: Request, { params }: Ctx) =>
