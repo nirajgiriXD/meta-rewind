@@ -15,9 +15,7 @@ export interface Parts {
   hasTime: boolean;
 }
 
-const MONTHS: Record<string, number> = {
-  jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, sept: 8, oct: 9, nov: 10, dec: 11,
-};
+const MONTHS = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];
 
 const TIME = String.raw`(?:,?\s+(?:at\s+)?(\d{1,2}):(\d{2})(?::(\d{2}))?\s*([ap]\.?\s?m\.?)?)?`;
 const MDY = new RegExp(String.raw`([A-Za-z]{3,9})\.?\s+(\d{1,2}),?\s+(\d{4})` + TIME, 'i');
@@ -49,15 +47,23 @@ for (const loc of LOCALES) {
   }
 }
 
+/** An English month, whole or cut short ("Dec", "Sept"), or a month name in another language.
+ *  The whole word has to fit: "mardi" and "martes" are Tuesdays, not March. */
 function month(name: string): number | undefined {
-  return MONTHS[name.slice(0, 4).toLowerCase()] ?? MONTHS[name.slice(0, 3).toLowerCase()] ?? LOCAL_MONTHS.get(fold(name));
+  const word = fold(name);
+  const en = word.length >= 3 ? MONTHS.findIndex((m) => m.startsWith(word)) : -1;
+  return en !== -1 ? en : LOCAL_MONTHS.get(word);
 }
 
 // Dates in other languages: "14 de diciembre de 2026 a las 9:13", "14. Dezember 2026 um 09:13",
 // "14.12.2026 09:13", "2026年12月14日 9:13".
 const CJK = /(\d{4})\s*[年년]\s*(\d{1,2})\s*[月월]\s*(\d{1,2})\s*[日일]?/;
-const DOTTED = /\b(\d{1,2})\.(\d{1,2})\.(\d{4})\b/;
+const DOTTED = /\b(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})\b/;
+const YEAR_FIRST = /\b(\d{4})(?:\.\s?|\/)(\d{1,2})(?:\.\s?|\/)(\d{1,2})\b/; // "2023. 1. 14.", "2023/01/14"
+const VIETNAMESE = /(\d{1,2})\s+th(?:áng|g\.?)\s+(\d{1,2}),?\s+(?:năm\s+)?(\d{4})/i;
 const ANY_TIME = /(?:^|\D)(\d{1,2}):(\d{2})(?::(\d{2}))?(?:\s*([ap])\.?\s?m\.?)?/i;
+// "kl. 09.13": Danish, Finnish and Indonesian. Never a part of a date like 14.12.2026.
+const DOT_TIME = /(?:^|[^\d.])([01]?\d|2[0-3])\.([0-5]\d)(?:\.([0-5]\d))?(?![\d.])/;
 
 // "PM" and "AM" written in Korean, Japanese and Chinese, which come before the time.
 const ASIAN_PM = /(오후|午後|下午)\s*$/;
@@ -65,7 +71,7 @@ const ASIAN_AM = /(오전|午前|上午)\s*$/;
 
 /** The first clock time in `str`, with AM/PM in English or East Asian style. */
 function clock(str: string): { h?: string; mi?: string; s?: string; ap?: string } {
-  const t = str.match(ANY_TIME);
+  const t = str.match(ANY_TIME) ?? str.match(DOT_TIME);
   if (!t) return {};
   const before = str.slice(0, (t.index ?? 0) + t[0].indexOf(t[1]));
   const ap = t[4] ? `${t[4]}m` : ASIAN_PM.test(before) ? 'pm' : ASIAN_AM.test(before) ? 'am' : undefined;
@@ -79,6 +85,10 @@ function parseAnyLanguage(str: string): Parts | null {
   if (m) return time({ y: +m[1], mo: +m[2] - 1, d: +m[3] });
   m = str.match(DOTTED);
   if (m && +m[2] >= 1 && +m[2] <= 12) return time({ y: +m[3], mo: +m[2] - 1, d: +m[1] });
+  m = str.match(YEAR_FIRST);
+  if (m && +m[2] >= 1 && +m[2] <= 12) return time({ y: +m[1], mo: +m[2] - 1, d: +m[3] });
+  m = str.match(VIETNAMESE);
+  if (m && +m[2] >= 1 && +m[2] <= 12) return time({ y: +m[3], mo: +m[2] - 1, d: +m[1] });
   // A month word anywhere, a four-digit year, and the day: the number next to the month.
   const year = str.match(/\b(\d{4})\b/);
   if (!year) return null;
@@ -86,7 +96,7 @@ function parseAnyLanguage(str: string): Parts | null {
     const mo = month(w[0].replace(/\.$/, ''));
     if (mo === undefined) continue;
     const at = w.index ?? 0;
-    const before = str.slice(Math.max(0, at - 8), at).match(/(\d{1,2})\D{0,5}$/);
+    const before = str.slice(Math.max(0, at - 12), at).match(/(?<!\d)(\d{1,2})\D{0,5}$/);
     const after = str.slice(at + w[0].length, at + w[0].length + 6).match(/^\D{0,2}(\d{1,2})(?!\d|:)/);
     const day = before?.[1] ?? after?.[1];
     if (day && +day >= 1 && +day <= 31) return time({ y: +year[1], mo, d: +day });
@@ -127,7 +137,16 @@ export function parseParts(raw: string): Parts | null {
 
 const dtfCache = new Map<string, Intl.DateTimeFormat>();
 
+const offsets = new Map<string, number>(); // clocks only change on the half hour, and asking is slow
+
 function zoneOffsetAt(utcMs: number, tz: string): number {
+  const key = `${tz}|${Math.floor(utcMs / 1_800_000)}`;
+  let off = offsets.get(key);
+  if (off === undefined) offsets.set(key, (off = askOffset(utcMs, tz)));
+  return off;
+}
+
+function askOffset(utcMs: number, tz: string): number {
   let f = dtfCache.get(tz);
   if (!f) {
     f = new Intl.DateTimeFormat('en-US', {
@@ -155,9 +174,13 @@ export function parseTime(raw: string | undefined, zone: Zone): number | undefin
   return p ? toEpoch(p, zone) : undefined;
 }
 
+export const homeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
 /** Work out the export's zone from a header like
- *  <time datetime="2026-12-13T04:13Z">Sunday 13 December 2026 at 09:58 UTC+05:45</time> */
-export function detectZone(html: string): Zone {
+ *  <time datetime="2026-12-13T04:13Z">Sunday 13 December 2026 at 09:58 UTC+05:45</time>
+ *  The header only tells the difference from UTC on that one day. Where clocks change in summer,
+ *  this computer's own zone is used if it had the same difference then. */
+export function detectZone(html: string, home = homeZone()): Zone {
   const m = html.match(/<time datetime="([^"]+Z)">([^<]+)<\/time>/);
   if (m) {
     const utc = Date.parse(m[1]);
@@ -166,6 +189,8 @@ export function detectZone(html: string): Zone {
       const wall = Date.UTC(parts.y, parts.mo, parts.d, parts.h, parts.mi, parts.s);
       const off = Math.round((wall - utc) / 60000 / 15) * 15;
       if (off === -480 || off === -420) return { kind: 'iana', name: 'America/Los_Angeles' };
+      const at = (month: number) => zoneOffsetAt(Date.UTC(parts.y, month, 1), home);
+      if (at(0) !== at(6) && zoneOffsetAt(utc, home) === off) return { kind: 'iana', name: home };
       return { kind: 'fixed', offsetMin: off };
     }
   }

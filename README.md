@@ -65,7 +65,7 @@ If you add or replace folders in `data/`, restart the app.
 - The app is built with [Next.js](https://nextjs.org). `app/` holds the routes: `app/api/` answers the web app's questions, `app/media/` and `app/thumb/` send photos and videos (and small previews of them) from your export folders.
 - `server/` does the work behind those routes. On first use it scans `data/`, reads every chat, and merges Facebook chats with the encrypted Messenger chats (matched by the people in them, then by name; duplicates are dropped). Other pages are read when you open them. Photos and videos are served straight from your export folders.
 - `server/parse/` holds the readers: one general reader for Meta's HTML pages, one for Meta's JSON files, and readers for HTML chats, JSON chats and encrypted chat exports.
-- Meta's HTML pages print times without a time zone. The app works out each export's zone from the page header, so messages from all three downloads line up in the right order.
+- Meta's HTML pages print times without a time zone. The app works out each export's zone from the page header, so messages from all three downloads line up in the right order. Where clocks change in summer, it uses this computer's time zone if that fits the header.
 - `web/` is the React app. Every page address opens it, and it picks the page itself. Long chats are loaded in pieces as you scroll, so even chats with tens of thousands of messages stay fast.
 
 ## Chat with an AI copy

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { MediaKind, MediaRef, Platform, SourceInfo } from './types.ts';
-import { detectZone, type Zone } from './util/time.ts';
+import { detectZone, homeZone, type Zone } from './util/time.ts';
 
 // META_REWIND_DATA points the app at another folder (the tests use a temporary copy of tests/fixtures).
 // turbopackIgnore: the folder is only known when the app runs; the build must not list your files.
@@ -73,7 +73,7 @@ function readHeaderZone(root: string): { zone: Zone; generatedFor?: string } {
   }
   // No header anywhere (JSON exports): the computer's own time zone is the best guess for
   // which calendar day a message belongs to. The time stamps themselves are exact either way.
-  return { zone: { kind: 'iana', name: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' } };
+  return { zone: { kind: 'iana', name: homeZone() } };
 }
 
 export function scanSources(): Source[] {
